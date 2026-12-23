@@ -120,10 +120,15 @@ def main():
     parser.add_argument('--decoder', type=Path,
                         help='nbt_decoder to include (decoder mode). Default: the one --built has '
                              '(src/android_auto/decoder/nbt_decoder.c)')
+    parser.add_argument('--without-remote', action='store_true', help='omit optional remote web service')
     args = parser.parse_args()
+    if args.without_remote and not args.built:
+        parser.error('--without-remote requires --built')
     version = args.version or build_version()
     if args.built:
         files = built_files(args.built.resolve(), args.pem_dir.resolve())
+        if args.without_remote:
+            files = [f for f in files if f[1] not in ('slot/nbt_remote', 'slot/web-server.sh')]
         pems = {}
         for source, name, _, _ in files:   # read the PEMs before OUT is replaced (they may live in it)
             if name.endswith('.pem'):
