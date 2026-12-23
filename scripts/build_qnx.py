@@ -92,13 +92,13 @@ def remote_command(qcc, output, version=".", tlsinc=(), tlslibs=()):
             "-o", output]
 
 
-def check_loader(path):
+def check_loader(path, lookup=tool):
     """The loader must name no library (no NEEDED entry) and import only LOADER_IMPORTS."""
-    dynamic = subprocess.run([tool("ntox86-readelf"), "-d", str(path)], stdout=subprocess.PIPE,
+    dynamic = subprocess.run([lookup("ntox86-readelf"), "-d", str(path)], stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, check=True).stdout.decode()
     if "(NEEDED)" in dynamic:
         raise SystemExit("%s names a library:\n%s" % (path, dynamic))
-    symbols = subprocess.run([tool("ntox86-nm"), "-D", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    symbols = subprocess.run([lookup("ntox86-nm"), "-D", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              check=True).stdout.decode().split("\n")
     imports = {line.split()[-1] for line in symbols if line.split()[:1] == ["U"]}
     if imports - LOADER_IMPORTS:
@@ -125,9 +125,10 @@ def use_toolchain():
 
 
 class Build:
-    def __init__(self, work, out, log, jobs):
+    def __init__(self, work, out, log, jobs, lookup=tool):
         self.work, self.out, self.log = work, out, log
-        self.qcc, self.ar, self.strip = tool("qcc"), tool("ntox86-ar"), tool("ntox86-strip")
+        self.qcc, self.ar, self.strip = lookup("qcc"), lookup("ntox86-ar"), lookup("ntox86-strip")
+        self.lookup = lookup
         self.jobs = max(1, jobs)
         self.pool = ThreadPoolExecutor(max_workers=self.jobs)
         self.started = time.monotonic()
@@ -240,7 +241,7 @@ def ffmpeg(b):
         shutil.copy(cfg / name, out / "include" / "libavutil" / name)
     for name in ("vdpau.h", "vdpau_x11.h"):   # FFmpeg's VDPAU interface
         shutil.copy(cfg / "vdpau" / name, out / "include" / "vdpau" / name)
-    if all((cache / name).is_file() for name in ("libavcodec.a", "libavutil.a", "config.h")):
+    if b.lookup == tool and all((cache / name).is_file() for name in ("libavcodec.a", "libavutil.a", "config.h")):
         for name in ("libavcodec.a", "libavutil.a"):
             shutil.copy(cache / name, out / name)
         shutil.copy(cache / "config.h", out / "include" / "config.h")
@@ -292,7 +293,9 @@ def ffmpeg(b):
     for lib in ("libavcodec", "libavutil"):
         objects = sorted(p.name for p in build.glob(lib + "_*.o"))
         b.must([b.ar, "rcs", (out / (lib + ".a")).as_posix(), *objects], build, quiet=True)
-    # keep them for the next build (only this version)
+    # Only the SDP build uses the upstream GCC cache.
+    if b.lookup != tool:
+        return
     for old in (ROOT / "local").glob("ffmpeg-lib-*"):
         if old != cache:
             shutil.rmtree(old, ignore_errors=True)
@@ -460,7 +463,7 @@ def build(work, out, hmi_libs, log_path, jobs=None):
             b.pool.shutdown()
 
 
-def compile_all(b, work, out, hmi_libs):
+def compile_all(b, work, out, hmi_libs, *, remote=True):
     def o(name):
         return (out / name).as_posix()
 
@@ -539,8 +542,9 @@ def compile_all(b, work, out, hmi_libs):
                 (b.cxx("-Iref", "nbt_cluster.cpp", *ref, "-o", o("nbt_cluster"), "-lm"), knob),
                 (b.cxx("-Iref", "nbt_key.cpp", *ref, "-o", o("nbt_key")), knob)])
 
-    b.section("nbt_remote (iDrive in the browser, docs/REMOTE.md; its web files: build_remote.py)")
-    b.must(remote_command(b.qcc, o("nbt_remote"), ".", tlsinc, tlslibs), w / "src/remote")
+    if remote:
+        b.section("nbt_remote (iDrive in the browser, docs/REMOTE.md; its web files: build_remote.py)")
+        b.must(remote_command(b.qcc, o("nbt_remote"), ".", tlsinc, tlslibs), w / "src/remote")
 
     b.section("nbt_hmi_peek (test: reads values of the running HMI, docs/PARKING-RETURN.md)")
     b.must(b.cc("-O2", "-Wall", "-Wextra", (w / "src/idrive/nbt_hmi_peek.c").as_posix(), "-o", o("nbt_hmi_peek")), w)
@@ -574,7 +578,7 @@ def compile_all(b, work, out, hmi_libs):
     # the loader (src/idrive/aa_loader.c): no library at all, no start files; its few functions come from the libc
     # iDrive runs on
     b.must(loader_command(b.qcc, o("libNbtAndroidAuto.so")), w / "src/idrive")
-    check_loader(out / "libNbtAndroidAuto.so")
+    check_loader(out / "libNbtAndroidAuto.so", b.lookup)
 
     b.section("nbt_reset (Reboot: UDS 11 01 to the head unit's own diagnostic server)")
     b.must(b.cc("-O2", "-Wall", "-Wextra", "nbt_reset.c", "-lsocket", "-o", o("nbt_reset")), w / "src/idrive/reboot")
