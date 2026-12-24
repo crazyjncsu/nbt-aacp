@@ -127,7 +127,7 @@ def package(base, target):
     public_identity(base)
     subprocess.run([sys.executable, installer/"make_payload.py", "foundry-bench-" + commit[:12],
                     "--built", base, "--pem-dir", base, "--without-remote",
-                    "--gauge", "6000", "5000"], check=True)
+                    "--gauge", "7000", "6500"], check=True)
     subprocess.run([sys.executable, installer/"test_installer_guard.py"], check=True)
     payload = installer / "payload"
     manifest = json.loads((payload/"manifest.json").read_text())
