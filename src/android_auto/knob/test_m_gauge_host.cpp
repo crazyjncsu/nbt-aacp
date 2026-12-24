@@ -64,6 +64,10 @@ int main() {
     check("past the full scale: the band full, the digits true", compose(9000, scaleOf("")).shapes == compose(6000, scaleOf("")).shapes &&
                                                                 compose(9000, scaleOf("")).top == "9000 / 6000 SHIFT");
     check("hardly turning: no band", compose(50, scaleOf("")).shapes.size() == 2);
+    const Pt corner = { 33, 29 }, other2 = { 87, 73 }, middle = { 60, 51 };
+    const Pt c1 = onColourHud(corner), c2 = onColourHud(other2), c3 = onColourHud(middle);
+    check("the colour HUD's place", c1.x == 43 && c1.y == 37 && c2.x == 129 && c2.y == 107 && c3.x == 86 && c3.y == 72);
+    check("which shape is the mark", p.shapes[p.mark][0].x == 76 && compose(50, scaleOf("")).mark == 0);
     printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }

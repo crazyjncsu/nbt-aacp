@@ -4,6 +4,8 @@
 // one program has the display terminal and decides between the guidance and the gauge.
 // The picture, its areas and its limits are from Sport HUD by ryseek, https://github.com/dmorgan2010/sport-hud, branch
 // f10/nbt-6wa (nbt/display.hpp, nbt/terminal.hpp, src/telemetry.hpp), PolyForm Noncommercial License 1.0.0 (NOTICE.md).
+// The colour HUD's layout (nbt_cluster's kF15Hud: F11 / F15, some F10) has the same three texts, but draws in 0x04 / 0x05,
+// at the cluster arrow's size: the picture is moved there by onColourHud().
 // Pure: no MOST, no files; test_m_gauge_host.cpp. NOT TRIED IN A CAR: only in Park, as Sport HUD's own F10 build.
 #ifndef M_GAUGE_HPP
 #define M_GAUGE_HPP
@@ -22,6 +24,7 @@ inline bool operator==(const Pt& a, const Pt& b) { return a.x == b.x && a.y == b
 // the 6WA HUD's areas: a pair of drawing buffers, a line of text at the top, the big number, its unit; 0x01 holds all
 const unsigned kArea = 0x01, kDrawA = 0x07, kDrawB = 0x08, kTop = 0x0C, kNumber = 0x10, kUnit = 0x0D;
 const unsigned char kFill = 2;                       // the fill colour (21B), very light
+const unsigned char kColourWhite = 4, kColourRed = 2;   // on the colour HUD, as nbt_cluster's speed sign there: digits, ring
 const int kMinX = 33, kMaxX = 87, kMinY = 29, kMaxY = 73;   // what of the buffers the HUD shows
 const int kRpmMaxAgeMs = 1500;                       // an engine speed older than this is not shown
 
@@ -55,9 +58,17 @@ inline bool mayShow(const Car& c, long long now) {
            now >= c.rpmAt && now - c.rpmAt <= kRpmMaxAgeMs;
 }
 
+// a point of the picture on the colour HUD: the way back from the 07 / 08 arrow (0.63 about 60,51) to the 04 / 05 one's
+// size, about 86,72 (hud-6wa of upstream's 5901f8a; SFGtoha's F15: that arrow is in place on 04 / 05 without the scaling)
+inline Pt onColourHud(const Pt& p) {
+    const Pt q = { ((p.x - 60) * 100 + (p.x < 60 ? -31 : 31)) / 63 + 86, ((p.y - 51) * 100 + (p.y < 51 ? -31 : 31)) / 63 + 72 };
+    return q;
+}
+
 struct Picture {
     std::string top, number, unit;
     std::vector<Polygon> shapes;                     // filled
+    size_t mark;                                     // which of them is the red line's mark
 };
 inline Polygon box(int x, int y, int w, int h) {
     const Pt p[] = { { x, y }, { x + w, y }, { x + w, y + h }, { x, y + h } };
@@ -71,6 +82,7 @@ inline Picture compose(int rpm, const Scale& s) {
         const Pt band[] = { { 36, 59 }, { 36, 53 }, { x, 53 - width / 4 }, { x, 59 } };
         v.shapes.push_back(Polygon(band, band + 4));
     }
+    v.mark = v.shapes.size();
     v.shapes.push_back(box(36 + s.red * 48 / s.maximum, 36, 2, 26));
     v.shapes.push_back(box(36, 64, 48, 1));
     char top[40];

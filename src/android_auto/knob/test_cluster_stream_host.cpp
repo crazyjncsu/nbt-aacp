@@ -437,7 +437,11 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
     const std::string who = s.name;
     check(who + ": a stream", f != 0);
     if (!f) return;
-    const bool mine = !strcmp(s.name, "gauge-6wa");
+    const bool colourHud = !strcmp(s.name, "gauge-6wa-f15");
+    const bool mine = colourHud || !strcmp(s.name, "gauge-6wa");
+    const unsigned bufA = colourHud ? 0x04 : 0x07, bufB = colourHud ? 0x05 : 0x08;
+    std::map<unsigned, long> polys;                   // what each buffer holds
+    long red = 0, outside = 0;
     std::map<unsigned, bool> on;                      // the areas shown
     std::map<unsigned, std::string> texts;
     char* line = 0; size_t cap = 0;
@@ -445,8 +449,8 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
     long sent = 0, gaugePolys = 0, steps = 0, repeats = -1;
     bool wrong = false, silent = true;
     struct End {
-        static bool gauge(std::map<unsigned, bool>& o) { return o[0x01] && (o[0x07] || o[0x08]) && o[0x0C] && o[0x0D] && o[0x10]; }
-        static bool left(std::map<unsigned, bool>& o) { return o[0x07] || o[0x08] || o[0x0C] || o[0x0D] || o[0x10]; }
+        static bool texts(std::map<unsigned, bool>& o) { return o[0x0C] && o[0x0D] && o[0x10]; }
+        static bool noTexts(std::map<unsigned, bool>& o) { return !o[0x0C] && !o[0x0D] && !o[0x10]; }
     };
     for (;;) {
         const bool more = getline(&line, &cap, f) > 0;
@@ -454,12 +458,18 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
             if (!label.empty()) {
                 ++steps;
                 const bool gauge = !label.find("gauge"), none = !label.find("none"), guides = !label.find("guides");
-                const bool ok = !mine ? true : gauge ? End::gauge(on) : none ? !End::left(on) && !on[0x01] : guides ? !End::left(on) && on[0x01] : true;
+                const bool drawn = (on[bufA] && polys[bufA]) || (on[bufB] && polys[bufB]);
+                // the colour HUD's guidance has the same texts and buffers: there none of the gauge's words may be left
+                const bool subs = !colourHud || (on[0x09] && on[0x0A] && on[0x0B] && on[0x0F] && on[0x11] && on[0x13] && on[0x14]);
+                const bool rpm = texts[0x0C].find("RPM") != std::string::npos || texts[0x0D] == "GEAR";
+                const bool ok = !mine ? true : gauge ? on[0x01] && drawn && End::texts(on) && subs && rpm :
+                                none ? !drawn && End::noTexts(on) && !on[0x01] && !(colourHud && rpm) :
+                                guides ? on[0x01] && (colourHud ? !rpm && on[0x13] && on[0x14] && End::texts(on) : !drawn && End::noTexts(on)) : true;
                 if (!ok) { wrong = true; printf("  %s: wrong at the end of \"%s\"\n", s.name, label.c_str()); }
                 if (!label.find("silent") && sent) { silent = false; printf("  %s: %ld messages in \"%s\"\n", s.name, sent, label.c_str()); }
                 if (label == "gauge: the same speed") repeats = sent;
                 if (mine && label == "gauge: past the red line") check(who + ": SHIFT past the red line", texts[0x0C] == "5500 / 6000 SHIFT");
-                if (mine && !label.find("the last speed")) check(who + ": the last speed", texts[0x0C] == "1500 / 6000 RPM" && texts[0x10] == "P");
+                if (mine && !label.find("again after its last")) check(who + ": the last speed", texts[0x0C] == "1500 / 6000 RPM" && texts[0x10] == "P");
             }
             if (!more) break;
             label = line + 2; while (!label.empty() && isspace((unsigned char)label[label.size() - 1])) label.erase(label.size() - 1);
@@ -476,8 +486,18 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
         const unsigned a = (d[0] << 8) | d[1];
         if (fkt == 0x204 && d.size() == 3) on[a] = d[2] != 0;
         if (fkt == 0x20E && d.size() == 4) { on[a] = false; on[(d[2] << 8) | d[3]] = true; }
-        if (fkt == 0x210) { std::string t; for (size_t i = 3; i + 1 < d.size(); ++i) t += (char)d[i]; texts[a] = t; }
-        if (fkt == 0x21D && (a == 0x07 || a == 0x08)) { ++gaugePolys; if (!label.find("guides")) wrong = true; }
+        if (fkt == 0x210) { std::string t; for (size_t i = 3; i + 1 < d.size(); ++i) if (d[i]) t += (char)d[i]; texts[a] = t; }
+        if (fkt == 0x220) polys[a] = 0;
+        if (fkt == 0x21D) ++polys[a];
+        if (fkt == 0x21B && (a == bufA || a == bufB) && !label.find("gauge") && d.size() == 3 && d[2] == 0x02) ++red;
+        if (fkt == 0x21D && (a == 0x07 || a == 0x08 || (colourHud && (a == bufA || a == bufB) && !label.find("gauge")))) {
+            ++gaugePolys;
+            if (!label.find("guides")) wrong = true;
+            for (size_t i = 6; colourHud && i + 3 < d.size(); i += 4) {
+                const unsigned x = (d[i] << 8) | d[i + 1], y = (d[i + 2] << 8) | d[i + 3];
+                if (x < 43 || x > 129 || y < 37 || y > 107) ++outside;
+            }
+        }
     }
     free(line);
     fclose(f);
@@ -487,7 +507,8 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
     check(who + ": BMW's navigation gets not one message", silent);
     check(who + ": an unchanged speed sends nothing", repeats == 0);
     check(who + ": drawn", gaugePolys > 0);
-    check(who + ": gone at the program's end", !End::left(on) && !on[0x01]);
+    check(who + ": gone at the program's end", End::noTexts(on) && !on[0x01] && !(on[bufA] && polys[bufA]) && !(on[bufB] && polys[bufB]));
+    if (colourHud) check(who + ": inside the arrow's place, a red mark", !outside && red > 0);
 }
 
 int main(int argc, char** argv) {

@@ -1781,16 +1781,17 @@ int boxes(bool sixWb) {
     return found ? 0 : 1;
 }
 
-// ---- the M gauge (m_gauge.hpp) in a plain 6WA's HUD while nothing guides --------------------------------------------------
+// ---- the M gauge (m_gauge.hpp) in a 6WA's HUD while nothing guides --------------------------------------------------------
 // Only with the package file m-gauge, read at the start here and by the plugin, which then writes the engine speed and
 // BMW's guidance status. BMW's navigation comes first, then the phone's guidance, then the gauge.
 struct Gauge {
-    bool on, shown;
+    bool on, shown, colourHud;
+    unsigned drawA, drawB;
     mgauge::Scale scale;
     mgauge::Picture last;
     unsigned front;
     long long next;
-    Gauge() : on(false), shown(false), front(mgauge::kDrawB), next(0) {}
+    Gauge() : on(false), shown(false), colourHud(false), drawA(mgauge::kDrawA), drawB(mgauge::kDrawB), front(mgauge::kDrawB), next(0) {}
     static bool line(const char* path, char* b, size_t size) {
         b[0] = 0;
         FILE* f = fopen(path, "r");
@@ -1800,13 +1801,15 @@ struct Gauge {
         return true;
     }
     static int value(const char* path, const char* key) { char b[160]; line(path, b, sizeof(b)); return mgauge::cdsNumber(b, key); }
-    void start(bool plain6wa) {
+    void start(bool is6wa, bool colour) {
         char b[64];
         if (!line("/var/opt/hmi/data/rw/NbtAndroidAutoRT/m-gauge", b, sizeof(b))) return;
-        on = plain6wa;
+        on = is6wa;
+        colourHud = colour;
+        if (colourHud) { drawA = kF15Hud.drawA; front = drawB = kF15Hud.drawB; }
         scale = mgauge::scaleOf(b);
-        if (on) printf("[gauge] on: full scale %d, red line %d rpm\n", scale.maximum, scale.red);
-        else printf("[gauge] off: made for a 6WA with the plain layout only\n");
+        if (on) printf("[gauge] on: full scale %d, red line %d rpm, %s HUD\n", scale.maximum, scale.red, colourHud ? "colour" : "plain");
+        else printf("[gauge] off: made for a 6WA only\n");
     }
     static mgauge::Car car() {
         mgauge::Car c;
@@ -1832,25 +1835,40 @@ struct Gauge {
         } else if (mgauge::mayShow(c, t)) draw(mgauge::compose(c.rpm, scale), t);
         else hide(t);
     }
+    void write(unsigned inst, const std::string& s) {   // coded as the guidance's in each layout
+        if (!colourHud) text(inst, s);
+        else if (inst == mgauge::kTop) hudText(inst, ctext::codePoints(s));
+        else hudNumber(inst, s);
+    }
     void draw(const mgauge::Picture& p, long long t) {
         if (!shown || p.shapes != last.shapes) {
-            const unsigned back = front == mgauge::kDrawA ? mgauge::kDrawB : mgauge::kDrawA;
-            clearInst(back); colour(back, mgauge::kFill);
+            const unsigned back = front == drawA ? drawB : drawA;
+            if (!shown && colourHud) {   // the texts are in containers of their own there; the guidance's bar emptied
+                clearInst(front); hudSubs(true); bar(0, kF15Hud.bar);
+            }
+            clearInst(back); colour(back, colourHud ? mgauge::kColourWhite : mgauge::kFill);
+            if (colourHud) lineWidth(back, 0);
             g_inst = back; g_item = 0;
             for (size_t i = 0; i < p.shapes.size(); ++i) {
                 std::vector<Pt> q;
-                for (size_t k = 0; k < p.shapes[i].size(); ++k) q.push_back(P(p.shapes[i][k].x, p.shapes[i][k].y));
+                for (size_t k = 0; k < p.shapes[i].size(); ++k) {
+                    const mgauge::Pt at = colourHud ? mgauge::onColourHud(p.shapes[i][k]) : p.shapes[i][k];
+                    q.push_back(P(at.x, at.y));
+                }
+                if (colourHud && i == p.mark) colour(back, mgauge::kColourRed);
                 polyline(q, 3);
+                if (colourHud && i == p.mark) colour(back, mgauge::kColourWhite);
             }
             g_inst = kDraw;
             swapInst(front, back);
             // the guidance switches both off at its show (g_wide6wa); a swap alone was not enough on its own pair
             if (!shown) visible(back, true);
+            if (colourHud) clearInst(front);   // as the guidance there
             front = back;
         }
-        if (!shown || p.top != last.top) text(mgauge::kTop, p.top);
-        if (!shown || p.number != last.number) text(mgauge::kNumber, p.number);
-        if (!shown || p.unit != last.unit) text(mgauge::kUnit, p.unit);
+        if (!shown || p.top != last.top) write(mgauge::kTop, p.top);
+        if (!shown || p.number != last.number) write(mgauge::kNumber, p.number);
+        if (!shown || p.unit != last.unit) write(mgauge::kUnit, p.unit);
         if (!shown) {
             printf("%9.3f [gauge] show\n", t / 1000.0);
             visible(mgauge::kTop, true); visible(mgauge::kNumber, true); visible(mgauge::kUnit, true);
@@ -1864,7 +1882,11 @@ struct Gauge {
         printf("%9.3f [gauge] hide\n", t / 1000.0);
         visible(mgauge::kArea, false);
         visible(mgauge::kTop, false); visible(mgauge::kNumber, false); visible(mgauge::kUnit, false);
-        visible(front, false); clearInst(front);
+        if (colourHud) {   // as hide6wa(): the texts emptied; the buffers stay on, the guidance's show does not switch them on
+            write(mgauge::kTop, ""); write(mgauge::kNumber, ""); write(mgauge::kUnit, "");
+            hudSubs(false);
+        } else visible(front, false);
+        clearInst(front);
         shown = false;
     }
 };
@@ -2103,7 +2125,7 @@ int main(int argc, char** argv) {
     }
 
     Gauge gauge;
-    gauge.start(g_6wa && !colourHud);
+    gauge.start(g_6wa, colourHud);
     const long long t0 = nowMs();
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
