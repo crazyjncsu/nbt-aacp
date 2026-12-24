@@ -1,6 +1,6 @@
 # Experimental original NBT build
 
-Push to `f10/build` to run **Original NBT**. After the host tests, **foundry** runs on Ubuntu. Its artifact contains the Python installer and the original NBT x86 payload. Extract the outer Actions archive to find the bench ZIP. The Windows **native** job remains an opt-in alternative with its own inputs.
+Push to `f10/build` or `next` to run **Original NBT**. After the host tests, **foundry** runs on Ubuntu. Its artifact contains the Python installer and the original NBT x86 payload. Extract the outer Actions archive to find the bench ZIP. The Windows **native** job remains an opt-in alternative with its own inputs.
 
 No hardware validation has been performed. Use a recoverable bench before any car trial. The workflow never connects to a car or publishes a release.
 
@@ -8,9 +8,9 @@ No hardware validation has been performed. Use a recoverable bench before any ca
 
 - The runner caches only the [NBTFoundry 1.5.0](https://github.com/NBTFoundry/toolchains/releases/tag/v1.5.0) Linux archive. Every run verifies its SHA-256 before extraction. The standalone i686 target provides Clang, LLD, runtime libraries and headers. NBT Manager is unnecessary.
 - The existing dependency scripts verify the pinned sources. The installer uses the public Android Auto example identity documented in DEVELOPMENT.md, extracted from a hash-checked release. No personal credentials are needed.
-- The linker uses temporary stubs generated from the original NBT plugin imports observed in valinet build 126. No BMW files are bundled. An unexpected BMW import fails the build. Validate names, layouts, ownership and loading against the actual firmware before use.
+- The linker uses temporary stubs generated from the original NBT plugin imports observed in valinet build 141 (`07f1c628`). No BMW files are bundled. An unexpected BMW import fails the build. Validate names, layouts, ownership and loading against the actual firmware before use.
 - The job checks i386 ELF types, the QNX loader, HMI entry size and shared dependencies, package hashes and installer guards. It includes notices and records the commit in BENCH-ONLY.txt.
 
 ## Differences from the SDP package
 
-The optional browser remote service and its checkbox are omitted because its QNX process and scheduler interfaces are unavailable. The audio resampler uses its scalar path. Networking uses the project's own transports with Mbed TLS's optional net_sockets module disabled. The decoder and CarPlay turn-card code build with FFmpeg. The compatibility declarations under scripts/foundry/include cover a subset of the original NBT ABI for wireless, the loader and the onboard clock. Check network interface layout, io-pkt requests, dispatch, audio timing, menus and recovery on the bench. Passing CI proves compilation and package structure only.
+The optional browser remote service and its checkbox are omitted because its QNX process and scheduler interfaces are unavailable, and with it the SSH and SFTP servers that only it starts, and theirs. The audio resampler uses its scalar path. Networking uses the project's own transports with Mbed TLS's optional net_sockets module disabled. The decoder and CarPlay turn-card code build with FFmpeg. The compatibility declarations under scripts/foundry/include cover a subset of the original NBT ABI for wireless, the loader and the onboard clock. Check network interface layout, io-pkt requests, dispatch, audio timing, menus and recovery on the bench. Passing CI proves compilation and package structure only.
