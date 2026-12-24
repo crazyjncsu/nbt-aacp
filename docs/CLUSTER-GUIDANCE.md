@@ -127,7 +127,8 @@ remove it with `rm`, then restart the head unit.
 
 ## The M gauge
 
-Off unless the file `m-gauge` is there. Then a 6WA's head-up display shows the engine speed as a rising band with a mark
+Off unless the file `m-gauge` is there; `installer/make_payload.py --gauge 6000 5000` puts it in a package, so a USB
+stick turns it on without SSH. Then a 6WA's head-up display shows the engine speed as a rising band with a mark
 at the red line, the speed in digits above it and the gear beside it, while nothing guides. The picture is M View from
 [Sport HUD](https://github.com/dmorgan2010/sport-hud). Do not run Sport HUD next to it: `nbt_cluster` takes another
 program's drawing for BMW's navigation and stops its own guidance for 20 s.
