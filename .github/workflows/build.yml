@@ -1,7 +1,7 @@
 name: Original NBT
 on:
   push:
-    branches: [f10/build]
+    branches: [f10/build, next]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Compile and run the 34 host tests
+      - name: Compile and run the host tests
         run: bash scripts/test_f10_host.sh
 
   foundry:

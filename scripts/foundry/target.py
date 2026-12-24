@@ -28,7 +28,7 @@ class Target:
         self.make_stubs()
 
     def make_stubs(self):
-        # Allowlist of dynamic imports from valinet/nbt-aacp 5901f8ab, build 126.
+        # Allowlist of dynamic imports from valinet/nbt-aacp 07f1c628, build 141.
         # The library split is inferred. The real HMI must resolve the entire set.
         entries = {name: [] for name in HMI[:3]}
         for sym in (HERE / "plugin.imports").read_text().splitlines():

@@ -15,6 +15,8 @@ import build_qnx as suite
 from foundry.target import HERE, SHARED, Target
 
 ROOT = stage.ROOT
+# The web service, and the SSH and SFTP servers that only it starts (docs/REMOTE.md)
+OMITTED = {"nbt_remote", "dropbear", "sftp-server"}
 
 
 class FoundryBuild(suite.Build):
@@ -39,6 +41,8 @@ class FoundryBuild(suite.Build):
         rest = [a.removeprefix("-Wc,") for a in args[2:] if a != "-lang-c++"]
         if any(a.endswith(("nbt_iapgate.c", "nbt_keygen.c")) for a in rest):
             flags += ["-include", str(HERE/"include/qnx_x86.h")]
+        if "aa_loader.c" in rest:   # Clang turns its string comparisons into memcmp, which LOADER_IMPORTS does not allow
+            flags += ["-fno-builtin"]
         if any("lwip" in a for a in rest):
             flags += ["-Diovec=iovec"]
         if "-c" in rest:
@@ -106,16 +110,17 @@ def package(base, target):
     commit = stage.git("rev-parse", "HEAD")
     resources = base / "plugin-resources"
     subprocess.run([sys.executable, ROOT/"src/idrive/make_aa_entry_resources.py", resources], check=True)
-    # APS, syspage and thread status are unavailable in 1.5.0. Hide the web toggle.
+    # APS, syspage and thread status are unavailable in 1.5.0. Hide the web and SSH toggles.
     xml = resources / "NbtAndroidAuto.xml"
     tree = ET.parse(xml)
-    boxes = tree.findall(".//checkbox[@id='3300']")
-    if len(boxes) != 1 or boxes[0].get("action") != "3301":
-        raise ValueError("Check the web service menu mapping")
-    for parent in tree.iter():
-        if boxes[0] in parent:
-            parent.remove(boxes[0])
-            break
+    for box, action in (("3300", "3301"), ("3303", "3304")):
+        boxes = tree.findall(".//checkbox[@id='%s']" % box)
+        if len(boxes) != 1 or boxes[0].get("action") != action:
+            raise ValueError("Check the web service menu mapping")
+        for parent in tree.iter():
+            if boxes[0] in parent:
+                parent.remove(boxes[0])
+                break
     tree.write(xml, encoding="utf-8", xml_declaration=True)
     installer = ROOT / "installer"
     stage.local_setup.fetch_wifi_firmware()
@@ -126,7 +131,7 @@ def package(base, target):
     payload = installer / "payload"
     manifest = json.loads((payload/"manifest.json").read_text())
     required = {kind + "/" + name for name, kind in stage.PROGRAMS.items()
-                if kind != "test" and name != "nbt_remote"}
+                if kind != "test" and name not in OMITTED}
     required.add("slot/nbt_hmi_peek")
     names = {entry["source"] for entry in manifest["files"]}
     if manifest["layout"] != "slots" or not required <= names or len(names) != len(manifest["files"]):
@@ -136,7 +141,7 @@ def package(base, target):
         for entry in manifest["files"]:
             name = entry["source"]
             src = (payload/name).resolve()
-            if not src.is_relative_to(payload) or src.name in ("password.txt", "nbt_remote", "web-server.sh"):
+            if not src.is_relative_to(payload) or src.name in OMITTED | {"password.txt", "web-server.sh"}:
                 raise ValueError(name)
             data = src.read_bytes()
             if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
@@ -173,7 +178,7 @@ def main():
             built = suite.compile_all(b, work, b.out, b.target.stubs, remote=False)
         finally:
             b.pool.shutdown()
-    missing = (set(stage.PROGRAMS) | {"nbt_hmi_peek"}) - {"nbt_remote"} - set(built)
+    missing = (set(stage.PROGRAMS) | {"nbt_hmi_peek"}) - OMITTED - set(built)
     if missing:
         raise SystemExit("Incomplete build: " + ", ".join(sorted(missing)))
     for name in built:
