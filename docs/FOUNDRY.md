@@ -13,4 +13,6 @@ No hardware validation has been performed. Use a recoverable bench before any ca
 
 ## Differences from the SDP package
 
+The package turns the M gauge on ([CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md#the-m-gauge)) with a full scale of 6000 and a red line of 5000 rpm: change `--gauge` in `scripts/build_foundry.py` for the engine. Each install, over SSH or by USB stick, writes the file again.
+
 The optional browser remote service and its checkbox are omitted because its QNX process and scheduler interfaces are unavailable, and with it the SSH and SFTP servers that only it starts, and theirs. The audio resampler uses its scalar path. Networking uses the project's own transports with Mbed TLS's optional net_sockets module disabled. The decoder and CarPlay turn-card code build with FFmpeg. The compatibility declarations under scripts/foundry/include cover a subset of the original NBT ABI for wireless, the loader and the onboard clock. Check network interface layout, io-pkt requests, dispatch, audio timing, menus and recovery on the bench. Passing CI proves compilation and package structure only.
