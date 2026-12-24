@@ -914,6 +914,22 @@ public:
     }
 };
 CdsGpsReport g_gpsReport;
+// nbt_cluster's M gauge (knob/m_gauge.hpp), only with the package file m-gauge at the subscription. The engine speed
+// changes all the time: never logged, at most ten a second, with the time it came, as the gauge shows no old one
+bool g_gaugeOn=false;
+bool onRpm(void*,const bmw::BasicString<unsigned short>& v){
+    static long long last=-1000;
+    const long long t=now_ms();
+    if(t-last<100)return true;
+    last=t;
+    char text[160],line[200];cdsText(v,text,sizeof(text));
+    snprintf(line,sizeof(line),"%lld %s\n",t,text);
+    const int fd=open("/fs/ram3/nbt-aa-rpm.new",O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd>=0){const bool ok=write(fd,line,strlen(line))==(ssize_t)strlen(line);close(fd);
+        if(ok)rename("/fs/ram3/nbt-aa-rpm.new","/fs/ram3/nbt-aa-rpm");}
+    return true;
+}
+bool onBmwGuidance(void*,const bmw::BasicString<unsigned short>& v){cdsLog("navigation.guidanceStatus","/fs/ram3/nbt-aa-bmwguidance",v);return true;}
 class CdsSubscribe : public bmw::Runnable {
 public:
     bmw::PluginApp* app;
@@ -948,6 +964,15 @@ public:
             bmw::CdsDelegate dt={app,kGpsFns[i]};
             app->cdsAddPropertyChangedEventHandler(t,0,dt);
         }
+        char gauge[160];pkgPath("m-gauge",gauge,sizeof(gauge));
+        g_gaugeOn=access(gauge,F_OK)==0;
+        if(g_gaugeOn){
+            bmw::BasicString<char> r("engine.RPMSpeed"),n("navigation.guidanceStatus");
+            bmw::CdsDelegate dr={app,&onRpm},dn={app,&onBmwGuidance};
+            app->cdsAddPropertyChangedEventHandler(r,0,dr);
+            app->cdsAddPropertyChangedEventHandler(n,0,dn);
+            plog("CDS handlers for the M gauge registered (m-gauge)",0);
+        }
         registered=true;
         if(g_gpsOn)app->post(&g_gpsReport,30000);
         plog("CDS handlers for driving.gear, sensors.PDCStatus, controls.headlights, communication.currentCallInfo, driving.keyPosition, hmi.display, vehicle.VIN and the trip computer registered",0);
@@ -970,6 +995,11 @@ public:
             app->cdsRemovePropertyChangedEventHandler(t);
         }
         for(int i=0;g_gpsOn&&i<2;++i){bmw::BasicString<char> t(kGpsNames[i]);app->cdsRemovePropertyChangedEventHandler(t);}
+        if(g_gaugeOn){
+            bmw::BasicString<char> r("engine.RPMSpeed"),n("navigation.guidanceStatus");
+            app->cdsRemovePropertyChangedEventHandler(r);
+            app->cdsRemovePropertyChangedEventHandler(n);
+        }
     }
 };
 CdsSubscribe g_cds;

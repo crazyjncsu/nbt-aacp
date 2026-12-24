@@ -6,6 +6,9 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
+- 6WA with a head-up display: Sport HUD's M gauge (engine speed, red line, gear) while nothing guides, drawn by
+  `nbt_cluster` itself, so it and the guidance no longer disturb each other. Off unless the package has the file
+  `m-gauge`; only in Park ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md#the-m-gauge)): host, not tried in a car.
 - Android Auto with the phone also on the car's Bluetooth telephone: iDrive's call screen no longer shows for a few
   seconds when a call starts, Android Auto's picture stays in front while its page is brought back under it: host (the
   decision only), not tried in the car.

@@ -28,6 +28,7 @@
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
+#include "m_gauge.hpp"
 #include "cluster_arrows.hpp"
 #include "cluster_detect.hpp"
 #include "gv_shapes.hpp"
@@ -1774,6 +1775,94 @@ int boxes(bool sixWb) {
     return found ? 0 : 1;
 }
 
+// ---- the M gauge (m_gauge.hpp) in a plain 6WA's HUD while nothing guides --------------------------------------------------
+// Only with the package file m-gauge, read at the start here and by the plugin, which then writes the engine speed and
+// BMW's guidance status. BMW's navigation comes first, then the phone's guidance, then the gauge.
+struct Gauge {
+    bool on, shown;
+    mgauge::Scale scale;
+    mgauge::Picture last;
+    unsigned front;
+    long long next;
+    Gauge() : on(false), shown(false), front(mgauge::kDrawB), next(0) {}
+    static bool line(const char* path, char* b, size_t size) {
+        b[0] = 0;
+        FILE* f = fopen(path, "r");
+        if (!f) return false;
+        const size_t n = fread(b, 1, size - 1, f); fclose(f);
+        b[n] = 0;
+        return true;
+    }
+    static int value(const char* path, const char* key) { char b[160]; line(path, b, sizeof(b)); return mgauge::cdsNumber(b, key); }
+    void start(bool plain6wa) {
+        char b[64];
+        if (!line("/var/opt/hmi/data/rw/NbtAndroidAutoRT/m-gauge", b, sizeof(b))) return;
+        on = plain6wa;
+        scale = mgauge::scaleOf(b);
+        if (on) printf("[gauge] on: full scale %d, red line %d rpm\n", scale.maximum, scale.red);
+        else printf("[gauge] off: made for a 6WA with the plain layout only\n");
+    }
+    static mgauge::Car car() {
+        mgauge::Car c;
+        char b[160]; int at = 0;
+        c.rpm = -1; c.rpmAt = 0;
+        line("/fs/ram3/nbt-aa-rpm", b, sizeof(b));   // "<when, ms> <CDS value>"
+        if (sscanf(b, "%lld %n", &c.rpmAt, &at) == 1 && at) c.rpm = mgauge::cdsNumber(b + at, "RPMSpeed");
+        c.gear = value("/fs/ram3/nbt-aa-gear", "gear");
+        c.pdc = value("/fs/ram3/nbt-aa-pdc", "PDCStatus");
+        c.bmwGuides = value("/fs/ram3/nbt-aa-bmwguidance", "guidanceStatus");
+        return c;
+    }
+    // free: neither the phone nor BMW's navigation has the display
+    void step(long long t, bool free, bool bmw) {
+        if (!on) return;
+        if (!bmw && !free) { hide(t); return; }
+        if (!bmw && t < next) return;                // five pictures a second
+        next = t + 200;
+        const mgauge::Car c = car();
+        if (bmw || c.bmwGuides > 0) {                // BMW's navigation draws or is about to: not even a clear
+            if (shown) printf("%9.3f [gauge] left to the iDrive navigation\n", t / 1000.0);
+            shown = false;
+        } else if (mgauge::mayShow(c, t)) draw(mgauge::compose(c.rpm, scale), t);
+        else hide(t);
+    }
+    void draw(const mgauge::Picture& p, long long t) {
+        if (!shown || p.shapes != last.shapes) {
+            const unsigned back = front == mgauge::kDrawA ? mgauge::kDrawB : mgauge::kDrawA;
+            clearInst(back); colour(back, mgauge::kFill);
+            g_inst = back; g_item = 0;
+            for (size_t i = 0; i < p.shapes.size(); ++i) {
+                std::vector<Pt> q;
+                for (size_t k = 0; k < p.shapes[i].size(); ++k) q.push_back(P(p.shapes[i][k].x, p.shapes[i][k].y));
+                polyline(q, 3);
+            }
+            g_inst = kDraw;
+            swapInst(front, back);
+            // the guidance switches both off at its show (g_wide6wa); a swap alone was not enough on its own pair
+            if (!shown) visible(back, true);
+            front = back;
+        }
+        if (!shown || p.top != last.top) text(mgauge::kTop, p.top);
+        if (!shown || p.number != last.number) text(mgauge::kNumber, p.number);
+        if (!shown || p.unit != last.unit) text(mgauge::kUnit, p.unit);
+        if (!shown) {
+            printf("%9.3f [gauge] show\n", t / 1000.0);
+            visible(mgauge::kTop, true); visible(mgauge::kNumber, true); visible(mgauge::kUnit, true);
+            visible(mgauge::kArea, true);
+        }
+        last = p;
+        shown = true;
+    }
+    void hide(long long t) {
+        if (!shown) return;
+        printf("%9.3f [gauge] hide\n", t / 1000.0);
+        visible(mgauge::kArea, false);
+        visible(mgauge::kTop, false); visible(mgauge::kNumber, false); visible(mgauge::kUnit, false);
+        visible(front, false); clearInst(front);
+        shown = false;
+    }
+};
+
 int main(int argc, char** argv) {
     long seconds = 0;
     bool demo = false, frames = false, doBench = false, doBench2 = false, doMapDemo = false; unsigned mapInst = 0x21;
@@ -2007,6 +2096,8 @@ int main(int argc, char** argv) {
         printf("[bmp] done\n"); fflush(stdout); _exit(0);
     }
 
+    Gauge gauge;
+    gauge.start(g_6wa && !colourHud);
     const long long t0 = nowMs();
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
@@ -2095,6 +2186,7 @@ int main(int argc, char** argv) {
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
         const bool want = !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || liveDemo || aaRunning()) &&
                           access(kNavOff, F_OK) != 0;
+        gauge.step(t, !want && !shown, bmw);   // before the guidance's show: the gauge goes first
         if (g_hudProbe) {   // asked at the start, 3 s and 10 s later; an answer: the mirror on, everything drawn again
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {
@@ -2521,6 +2613,7 @@ int main(int argc, char** argv) {
         sceneFlush(nowMs());
         usleep(100000);   // 100 ms poll: ~75 ms less average lag between nav.state / speedlimit and cluster update
     }
+    if (!(nowMs() < g_bmwUntil)) gauge.hide(nowMs());
     if (shown && !(nowMs() < g_bmwUntil)) {
         if (g_6wa) {
             hide6wa(layout);

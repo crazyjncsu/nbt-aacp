@@ -46,6 +46,11 @@ const Setup kSetups[] = {
     { "6wa-f15", { "--6wa", "--f15-hud", 0 }, { 0 }, false, true },
     { "6wa-f15-found", { "--6wa", 0 }, { 0 }, false, true },            // no --f15-hud: the layout found by its answer
     { "6wa-hud05", { "--6wa", 0 }, { "hud-6wa-05=", 0 }, false, false },
+    // the M gauge (m_gauge.hpp): its own script (buildGaugeScript), on the clusters it is not made for too
+    { "gauge-6wa", { "--6wa", 0 }, { "m-gauge=6000 5000\n", 0 }, false, false },
+    { "gauge-6wa-f15", { "--6wa", 0 }, { "m-gauge=", 0 }, false, true },
+    { "gauge-6wb", { "--6wb", 0 }, { "m-gauge=", 0 }, false, false },
+    { "gauge-not-asked", { "--6wa", 0 }, { 0 }, false, false },
 };
 const size_t kSetupCount = sizeof(kSetups) / sizeof(kSetups[0]);
 const Setup* g_setup = 0;
@@ -78,7 +83,8 @@ void drop(const std::string& path) { unlink(real(path.c_str()).c_str()); g_mtime
 const char* const kPkg = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kNavFile = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
-struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, foreign, lights, stale; };
+struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, foreign, lights, stale; int rpm; std::string carFile, car; };
+int g_rpm = -1;                     // written at each of the main loop's sleeps with its time, as the plugin does; -1: no longer
 std::vector<Step> g_script;
 size_t g_next = 0;
 long g_end = 0;
@@ -97,6 +103,12 @@ void runScript() {
         if (s.lights) put("/fs/ram3/nbt-aa-headlights", "on\n");
         if (s.stale) g_mtime[kNavFile] = -1;   // an hour old from here on
         if (s.foreign && g_foreign) g_foreign();
+        if (s.rpm != -2) g_rpm = s.rpm;
+        if (!s.carFile.empty()) put("/fs/ram3/nbt-aa-" + s.carFile, s.car + "\n");
+    }
+    if (g_rpm >= 0) {
+        char b[80]; snprintf(b, sizeof(b), "%lld {\"RPMSpeed\":%d}\n", g_ms, g_rpm);
+        put("/fs/ram3/nbt-aa-rpm", b);
     }
     // a guiding phone rewrites nav.state about every second, and the sign's reader its file
     if (g_iter % 10 == 0) {
@@ -114,7 +126,7 @@ std::string nav(int type, long long dist, const char* extra = "", int unit = 1, 
 }
 void step(long len, const std::string& label, const std::string& navText, const char* speed = "", const char* word = "") {
     Step s; s.at = g_end; s.label = label; s.nav = navText; s.speed = speed; s.speedWord = word;
-    s.keepNav = s.foreign = s.lights = s.stale = false;
+    s.keepNav = s.foreign = s.lights = s.stale = false; s.rpm = -2;
     g_script.push_back(s);
     g_end += len;
 }
@@ -184,6 +196,36 @@ void buildScript(bool brief) {
     step(8, "written again", nav(8, 90));
     { step(230, "the iDrive navigation draws", nav(8, 80)); g_script.back().foreign = true; }
     step(8, "the end", nav(11, 500));
+}
+
+// the M gauge: a label starting with "gauge" has it on the display, "none" nothing of ours, "guides" the phone's guidance
+void carStep(long len, const char* label, int rpm, const char* file = "", const char* value = "") {
+    step(len, label, ""); Step& s = g_script.back();
+    s.keepNav = true; s.rpm = rpm; s.carFile = file; s.car = value;
+}
+void buildGaugeScript() {
+    step(1, "none: no car data", "-");
+    carStep(1, "none: gear", -2, "gear", "{\"gear\":3}");
+    carStep(1, "none: parking display", -2, "pdc", "{\"PDCStatus\":2}");
+    carStep(10, "none: BMW's guidance not known", 800);
+    carStep(10, "gauge: idle", 800, "bmwguidance", "{\"guidanceStatus\":0}");
+    carStep(10, "gauge: the same speed", 800);
+    carStep(10, "gauge: faster", 3000);
+    carStep(10, "gauge: past the red line", 5500);
+    carStep(10, "none: in D", 800, "gear", "{\"gear\":5}");
+    carStep(10, "gauge: in Park again", 800, "gear", "{\"gear\":3}");
+    step(20, "guides: a turn", nav(7, 400));
+    step(12, "gauge: guidance ended", "status=0\ntype=0\n");
+    carStep(10, "none: parking display on", -2, "pdc", "{\"PDCStatus\":1}");
+    carStep(10, "gauge: parking display off", -2, "pdc", "{\"PDCStatus\":2}");
+    carStep(14, "gauge: the engine speed no longer comes", -1);
+    carStep(10, "none: it is old", -1);
+    carStep(10, "gauge: it comes again", 900);
+    carStep(10, "silent: BMW's navigation starts", 1200, "bmwguidance", "{\"guidanceStatus\":1}");
+    carStep(10, "gauge: BMW's navigation ended", 1300, "bmwguidance", "{\"guidanceStatus\":0}");
+    carStep(190, "silent: BMW's navigation draws", 1400); g_script.back().foreign = true;
+    carStep(30, "again after its last drawing", 1500);
+    carStep(10, "the last speed, then the program's end", 1500);
 }
 
 // ---- the clock, the files -------------------------------------------------------------------------------------------
@@ -317,7 +359,7 @@ static int runSetup(const host::Setup& s, const std::string& shapes, const std::
     }
     host::g_out = fopen(out.c_str(), "w");
     if (!host::g_out) { perror(out.c_str()); return 2; }
-    host::buildScript(brief);
+    if (!strncmp(s.name, "gauge", 5)) host::buildGaugeScript(); else host::buildScript(brief);
     std::vector<char*> argv;
     argv.push_back((char*)"nbt_cluster");
     for (size_t i = 0; s.args[i]; ++i) argv.push_back((char*)s.args[i]);
@@ -377,6 +419,64 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
     }
 }
 
+// the M gauge's stream: what is on the display at the end of each step, by the commands so far, and who sent what in it
+static void checkGauge(const host::Setup& s, const std::string& path) {
+    FILE* f = fopen(path.c_str(), "r");
+    const std::string who = s.name;
+    check(who + ": a stream", f != 0);
+    if (!f) return;
+    const bool mine = !strcmp(s.name, "gauge-6wa");
+    std::map<unsigned, bool> on;                      // the areas shown
+    std::map<unsigned, std::string> texts;
+    char* line = 0; size_t cap = 0;
+    std::string label;
+    long sent = 0, gaugePolys = 0, steps = 0, repeats = -1;
+    bool wrong = false, silent = true;
+    struct End {
+        static bool gauge(std::map<unsigned, bool>& o) { return o[0x01] && (o[0x07] || o[0x08]) && o[0x0C] && o[0x0D] && o[0x10]; }
+        static bool left(std::map<unsigned, bool>& o) { return o[0x07] || o[0x08] || o[0x0C] || o[0x0D] || o[0x10]; }
+    };
+    for (;;) {
+        const bool more = getline(&line, &cap, f) > 0;
+        if (!more || line[0] == '#') {
+            if (!label.empty()) {
+                ++steps;
+                const bool gauge = !label.find("gauge"), none = !label.find("none"), guides = !label.find("guides");
+                const bool ok = !mine ? true : gauge ? End::gauge(on) : none ? !End::left(on) && !on[0x01] : guides ? !End::left(on) && on[0x01] : true;
+                if (!ok) { wrong = true; printf("  %s: wrong at the end of \"%s\"\n", s.name, label.c_str()); }
+                if (!label.find("silent") && sent) { silent = false; printf("  %s: %ld messages in \"%s\"\n", s.name, sent, label.c_str()); }
+                if (label == "gauge: the same speed") repeats = sent;
+                if (mine && label == "gauge: past the red line") check(who + ": SHIFT past the red line", texts[0x0C] == "5500 / 6000 SHIFT");
+                if (mine && !label.find("the last speed")) check(who + ": the last speed", texts[0x0C] == "1500 / 6000 RPM" && texts[0x10] == "P");
+            }
+            if (!more) break;
+            label = line + 2; while (!label.empty() && isspace((unsigned char)label[label.size() - 1])) label.erase(label.size() - 1);
+            sent = 0;
+            continue;
+        }
+        ++sent;
+        unsigned fkt = 0, op = 0, tx = 0, dst = 0, fb = 0, inst = 0; int at = 0;
+        if (sscanf(line, "%x op%x tx%u %x %x/%x:%n", &fkt, &op, &tx, &dst, &fb, &inst, &at) < 6) continue;
+        std::vector<unsigned> d;
+        for (char* p = line + at; *p; ) { char* e; const unsigned long v = strtoul(p, &e, 16); if (e == p) break; d.push_back((unsigned)v); p = e; }
+        if (d.size() < 2) continue;
+        const unsigned a = (d[0] << 8) | d[1];
+        if (fkt == 0x204 && d.size() == 3) on[a] = d[2] != 0;
+        if (fkt == 0x20E && d.size() == 4) { on[a] = false; on[(d[2] << 8) | d[3]] = true; }
+        if (fkt == 0x210) { std::string t; for (size_t i = 3; i + 1 < d.size(); ++i) t += (char)d[i]; texts[a] = t; }
+        if (fkt == 0x21D && (a == 0x07 || a == 0x08)) { ++gaugePolys; if (!label.find("guides")) wrong = true; }
+    }
+    free(line);
+    fclose(f);
+    check(who + ": ran to the script's end", steps == 22);
+    if (!mine) { check(who + ": no gauge", !gaugePolys); return; }
+    check(who + ": at each step what belongs there", !wrong);
+    check(who + ": BMW's navigation gets not one message", silent);
+    check(who + ": an unchanged speed sends nothing", repeats == 0);
+    check(who + ": drawn", gaugePolys > 0);
+    check(who + ": gone at the program's end", !End::left(on) && !on[0x01]);
+}
+
 int main(int argc, char** argv) {
     if (argc == 4 || argc == 5) {
         for (size_t i = 0; i < host::kSetupCount; ++i)
@@ -405,7 +505,8 @@ int main(int argc, char** argv) {
             int status = 0;
             waitpid(pid, &status, 0);
             check(std::string(host::kSetups[i].name) + ": the program ended by itself", WIFEXITED(status) && WEXITSTATUS(status) == 0);
-            checkStream(host::kSetups[i], out, with != 0);
+            if (!strncmp(host::kSetups[i].name, "gauge", 5)) checkGauge(host::kSetups[i], out);
+            else checkStream(host::kSetups[i], out, with != 0);
             unlink(out);
         }
     printf("%d checks, %d failed\n", g_n, g_bad);
