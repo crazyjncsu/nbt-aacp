@@ -29,6 +29,7 @@ class Target:
 
     def make_stubs(self):
         # Allowlist of dynamic imports from valinet/nbt-aacp 07f1c628, build 141.
+        # BasicString<unsigned short>: from its release 2026.12.24.150 (3150993), whose plugin imports the two as well.
         # The library split is inferred. The real HMI must resolve the entire set.
         entries = {name: [] for name in HMI[:3]}
         for sym in (HERE / "plugin.imports").read_text().splitlines():
