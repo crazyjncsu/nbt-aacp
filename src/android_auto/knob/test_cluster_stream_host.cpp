@@ -349,6 +349,7 @@ private:
 #define _exit(c) host::fakeExit(c)
 #define main cluster_main
 #include CLUSTER_SRC
+#include "m_dial.hpp"    // the checks' own, for a CLUSTER_SRC without it
 #undef main
 #undef clock_gettime
 #undef time
