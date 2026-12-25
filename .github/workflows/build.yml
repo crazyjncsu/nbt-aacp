@@ -1,7 +1,7 @@
 name: Original NBT
 on:
   push:
-    branches: [f10/build, next]
+    branches: [f10/build, next, 'm-gauge-*']
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,14 @@ jobs:
           path: build/foundry/NBT-CarPlay-foundry-bench.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Make the USB stick's file from upstream's release and the two programs built here
+        run: python -u scripts/usb_package.py --version "$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:8}+MGAUGE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: NBT-USB-slot-B-${{ github.run_number }}-${{ github.sha }}
+          path: build/foundry/usb/
+          if-no-files-found: error
+          retention-days: 90
 
   native:
     needs: host
