@@ -28,7 +28,7 @@ The license text is also kept next to the code in [src/android_auto/LICENSE.NBT-
 
 ## Sport HUD
 
-The M gauge's picture, its display areas and its limits in `src/android_auto/knob/m_gauge.hpp` are based on M View from
+The M gauge's picture, its display areas and its limits in `src/android_auto/knob/m_gauge.hpp` and `m_dial.hpp` are based on M View from
 Sport HUD by ryseek (<https://github.com/ryseek>), in the original NBT version at
 <https://github.com/dmorgan2010/sport-hud> (branch `f10/nbt-6wa`, commit `8c60a23`), licensed under the PolyForm
 Noncommercial License 1.0.0.

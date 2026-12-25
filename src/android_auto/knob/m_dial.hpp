@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // m_dial.hpp - Sport HUD's "M View" for the 6WA's colour head-up display: the curved engine speed scale with its red zone,
-// the shift lights above it and the gear, as filled polygons in nbt_cluster's areas 0x04 / 0x05.
+// the shift lights above it and the gear, as filled polygons in nbt_cluster's areas 0x04 / 0x05. While the phone guides,
+// its arrow stands above the gauge in the same area, small (smallArrow).
 // After Sport HUD by ryseek, https://github.com/dmorgan2010/sport-hud (docs/m-view.png, renderer/render.cpp mView()),
 // PolyForm Noncommercial License 1.0.0 (NOTICE.md). Sport HUD sends video to an NBT Evo's display. This display takes
 // filled polygons only: a picture sent to its 286 x 150 area 0x15 is accepted and not shown (Metsavend's F11, discussion
@@ -14,6 +15,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include "gv_shapes.hpp"
 #include "m_gauge.hpp"
 
 namespace mdial {
@@ -32,20 +34,20 @@ inline Polygon box(int x0, int y0, int x1, int y1) {
     return p;
 }
 
-// The scale: a slope of 45 degrees, a bend of radius 28 and a flat part, 7 thick. It is cut into steps with whole corners,
+// The scale: a slope of 45 degrees, a short bend and a long flat part, 6 thick. It is cut into steps with whole corners,
 // so a piece drawn over another covers it exactly.
-const int kTop = 49, kSlope = 18, kBend = 4, kFlat = 78, kSteps = kSlope + kBend + kFlat, kBendEnd = 64;
+const int kTop = 76, kSlope = 16, kBend = 3, kBendEnd = 55, kFlat = 88, kSteps = kSlope + kBend + kFlat;
 inline Pt upper(int i) {
-    static const int b[kBend][2] = { { -20, 8 }, { -16, 5 }, { -11, 2 }, { -5, 0 } };
-    if (i < kSlope) return pt(kBendEnd - 20 - (kSlope - i), kTop + 8 + (kSlope - i));
+    static const int b[kBend][2] = { { -14, 6 }, { -10, 3 }, { -5, 1 } };
+    if (i < kSlope) return pt(kBendEnd - 14 - (kSlope - i), kTop + 6 + (kSlope - i));
     if (i < kSlope + kBend) return pt(kBendEnd + b[i - kSlope][0], kTop + b[i - kSlope][1]);
     return pt(kBendEnd + i - kSlope - kBend, kTop);
 }
 inline Pt lower(int i) {
-    static const int b[kBend][2] = { { -15, 13 }, { -12, 10 }, { -8, 8 }, { -4, 7 } };
-    if (i < kSlope) return pt(kBendEnd - 15 - (kSlope - i), kTop + 13 + (kSlope - i));
+    static const int b[kBend][2] = { { -10, 10 }, { -7, 8 }, { -3, 6 } };
+    if (i < kSlope) return pt(kBendEnd - 10 - (kSlope - i), kTop + 10 + (kSlope - i));
     if (i < kSlope + kBend) return pt(kBendEnd + b[i - kSlope][0], kTop + b[i - kSlope][1]);
-    return pt(kBendEnd + i - kSlope - kBend, kTop + 7);
+    return pt(kBendEnd + i - kSlope - kBend, kTop + 6);
 }
 // a corner on the line between its neighbours is left out
 inline void corner(Polygon& p, const Pt& n) {
@@ -79,28 +81,25 @@ inline int step(int rpm, const Scale& s) {
 }
 
 // The shift lights: six amber ones over the last 500 rpm before the red line, then three red ones; an outline when off
-const int kLights = 9, kAmberLights = 6, kLightTop = 38, kLightHeight = 7;
+const int kLights = 9, kAmberLights = 6, kLightTop = kTop - 9, kLightHeight = 6;
 inline int lights(int rpm, const Scale& s) {
     if (rpm >= s.red) return kLights;
     const int over = rpm - (s.red - 500);
     return over < 0 ? 0 : over * kAmberLights / 500 + 1;
 }
-inline Polygon light(int i, int in) {
-    const int x = 54 + 9 * i, w = i == kLights - 1 ? 9 : 7, y0 = kLightTop + in, y1 = kLightTop + kLightHeight - in;
-    const int side = in ? 2 : 0;   // the slanted edges look as wide as the level ones
+inline Polygon light(int i, bool inside) {
+    const int x = 55 + 9 * i, w = i == kLights - 1 ? 10 : 7, y0 = kLightTop, y1 = kLightTop + kLightHeight;
     Polygon p;
-    p.push_back(pt(x + in + side, y1)); p.push_back(pt(x + kLightHeight - in + side, y0));
-    p.push_back(pt(x + kLightHeight + w - in - side, y0)); p.push_back(pt(x + w + in - side, y1));
+    if (inside) {   // the slanted edges look as wide as the level ones
+        p.push_back(pt(x + 3, y1 - 1)); p.push_back(pt(x + 7, y0 + 1)); p.push_back(pt(x + 3 + w, y0 + 1)); p.push_back(pt(x + w - 1, y1 - 1));
+    } else {
+        p.push_back(pt(x, y1)); p.push_back(pt(x + 6, y0)); p.push_back(pt(x + 6 + w, y0)); p.push_back(pt(x + w, y1));
+    }
     return p;
 }
 inline unsigned char lightColour(int i) { return i < kAmberLights ? kAmber : kRed; }
 
-// driving.gear: 1 N, 2 R, 3 P, 5..12 the gears 1..8 (Sport HUD, seen on a G30: 8 in fourth); 0: not known
-inline char gearOf(int code) {
-    return code >= 5 && code <= 12 ? (char)('1' + code - 5) : code == 1 ? 'N' : code == 2 ? 'R' : code == 3 ? 'P' : 0;
-}
-
-// Letters 12 x 10, strokes 3 wide and 2 high, in pieces without holes, none crossing itself; whole at every whole size
+// Letters 12 x 10, strokes 3 wide and 2 high, in pieces without holes, none crossing itself
 inline void outline(std::vector<Polygon>& out, const signed char* v, size_t n, bool mirrored = false) {
     Polygon p;
     for (size_t i = 0; i + 1 < n; i += 2) p.push_back(pt(mirrored ? 12 - v[i] : v[i], v[i + 1]));
@@ -122,6 +121,7 @@ inline std::vector<Polygon> letter(char c) {
                   M_OUT(6,4, 12,4, 12,10, 6,10, 6,8, 9,8, 9,6, 6,6); break;
         case '7': M_OUT(0,0, 12,0, 12,3, 5,10, 1,10, 9,2, 0,2); break;
         case '8': M_BOTH(6,0, 0,0, 0,10, 6,10, 6,8, 3,8, 3,6, 6,6, 6,4, 3,4, 3,2, 6,2); break;
+        case '9': M_OUT(0,0, 12,0, 12,10, 0,10, 0,8, 9,8, 9,2, 3,2, 3,4, 9,4, 9,6, 0,6); break;
         case 'N': M_OUT(0,0, 3,0, 9,6, 9,0, 12,0, 12,10, 9,10, 3,4, 3,10, 0,10); break;
         case 'P': case 'R':
             M_OUT(0,0, 6,0, 6,2, 3,2, 3,5, 6,5, 6,7, 3,7, 3,10, 0,10);
@@ -132,15 +132,36 @@ inline std::vector<Polygon> letter(char c) {
     }
     return out;
 }
+// the scale's numbers, 8 x 7
+inline std::vector<Polygon> digit(int n) {
+    std::vector<Polygon> out;
+    switch (n) {
+        case 0: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(6,1, 8,1, 8,7, 2,7, 2,6, 6,6); break;
+        case 2: M_OUT(0,0, 8,0, 8,4, 2,4, 2,6, 8,6, 8,7, 0,7, 0,3, 6,3, 6,1, 0,1); break;
+        case 4: M_OUT(3,0, 5,0, 5,1, 2,4, 5,4, 5,5, 0,5, 0,4); M_OUT(5,0, 7,0, 7,4, 8,4, 8,5, 7,5, 7,7, 5,7); break;
+        case 6: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(2,3, 8,3, 8,7, 2,7, 2,6, 6,6, 6,4, 2,4); break;
+        case 8: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(6,1, 8,1, 8,7, 2,7, 2,6, 6,6); M_OUT(2,3, 6,3, 6,4, 2,4); break;
+        default: break;
+    }
+    return out;
+}
 #undef M_OUT
 #undef M_BOTH
-inline void write(Shapes& out, char c, int left, int top, int size, unsigned char colour) {
-    const std::vector<Polygon> v = letter(c);
+inline void write(Shapes& out, const std::vector<Polygon>& v, int left, int top) {
     for (size_t i = 0; i < v.size(); ++i) {
         Polygon p;
-        for (size_t k = 0; k < v[i].size(); ++k) p.push_back(pt(left + v[i][k].x * size, top + v[i][k].y * size));
-        add(out, colour, p);
+        for (size_t k = 0; k < v[i].size(); ++k) p.push_back(pt(left + v[i][k].x, top + v[i][k].y));
+        add(out, kWhite, p);
     }
+}
+// the gear: a letter 23 x 19, each stroke 6 wide and 4 high (3 or 4 in the middle)
+const int kGearLeft = 46, kGearTop = kTop + 24, kGearWidth = 23, kGearHeight = 19;
+inline void writeGear(Shapes& out, char c) {
+    static const int y[] = { 0, 2, 4, 6, 8, 10, 11, 13, 15, 17, 19 };
+    std::vector<Polygon> v = letter(c);
+    for (size_t i = 0; i < v.size(); ++i)
+        for (size_t k = 0; k < v[i].size(); ++k) v[i][k] = pt((v[i][k].x * kGearWidth + 6) / 12, y[v[i][k].y]);
+    write(out, v, kGearLeft, kGearTop);
 }
 
 // what the picture shows
@@ -149,11 +170,10 @@ struct View {
     bool operator==(const View& o) const { return step == o.step && lights == o.lights && gear == o.gear; }
 };
 inline View viewOf(int rpm, int gearCode, const Scale& s) {
-    const View v = { step(rpm, s), lights(rpm, s), gearOf(gearCode) };
+    const View v = { step(rpm, s), lights(rpm, s), mgauge::gearOf(gearCode) };
     return v;
 }
 
-const int kGearLeft = 46, kGearTop = 77, kGearSize = 4;
 // the scale without the engine speed: grey, red from the red line on
 inline void unlit(Shapes& out, int from, int to, int red) {
     if (from < red) add(out, kGrey, piece(from, to < red ? to : red));
@@ -163,25 +183,18 @@ inline void unlit(Shapes& out, int from, int to, int red) {
 // the whole picture; shapes of one colour together, as a colour is a message too
 inline Shapes whole(const View& v, const Scale& s) {
     Shapes out;
-    unlit(out, v.step, kSteps, step(s.red, s));
-    for (int i = kLights - 1; i >= 0; --i) add(out, lightColour(i), light(i, 0));
-    for (int i = v.lights; i < kLights; ++i) add(out, kBlack, light(i, 1));
+    if (v.step < kSteps) unlit(out, v.step, kSteps, step(s.red, s));
+    for (int i = kLights - 1; i >= 0; --i) add(out, lightColour(i), light(i, false));
+    for (int i = v.lights; i < kLights; ++i) add(out, kBlack, light(i, true));
     if (v.step > 0) add(out, kWhite, piece(0, v.step));
-    // a mark under every thousand, a number under every second one
+    // a mark under every thousand on the flat part, a number under every second one, clear of the slope and the edge
     for (int n = 0; n <= s.maximum; n += 1000) {
-        const int i = step(n, s);
-        const Pt e = lower(i);
-        if (i < kSlope) {
-            Polygon p;
-            p.push_back(pt(e.x + 2, e.y + 1)); p.push_back(pt(e.x + 3, e.y)); p.push_back(pt(e.x + 5, e.y + 2)); p.push_back(pt(e.x + 4, e.y + 3));
-            if (n) add(out, kWhite, p);
-        } else { const int x = i == kSteps ? e.x - 2 : e.x - 1; add(out, kWhite, box(x, kTop + 9, x + 2, kTop + 11)); }
-        if (n % 2000 == 0 && n < 10000) {
-            if (n == 0) write(out, '0', 26, kTop + 35, 1, kWhite);
-            else write(out, (char)('0' + n / 1000), e.x - 6, kTop + 13, 1, kWhite);
-        }
+        const int i = step(n, s), x = lower(i).x;
+        if (i >= kSlope + kBend) { const int at = x > 142 ? 142 : x; add(out, kWhite, box(at - 1, kTop + 7, at + 1, kTop + 9)); }
+        if (n == 0) write(out, digit(0), 26, kTop + 31);
+        else if (n % 2000 == 0 && n < 10000 && i >= kSlope) write(out, digit(n / 1000), x < 58 ? 54 : x > 140 ? 136 : x - 4, kTop + 11);
     }
-    write(out, v.gear, kGearLeft, kGearTop, kGearSize, kWhite);
+    writeGear(out, v.gear);
     return out;
 }
 // from one picture to the next, drawn over it
@@ -189,11 +202,74 @@ inline Shapes change(const View& a, const View& b, const Scale& s) {
     Shapes out;
     if (b.step > a.step) add(out, kWhite, piece(a.step, b.step));
     else if (b.step < a.step) unlit(out, b.step, a.step, step(s.red, s));
-    for (int i = a.lights; i < b.lights; ++i) add(out, lightColour(i), light(i, 0));
-    for (int i = b.lights; i < a.lights; ++i) add(out, kBlack, light(i, 1));
+    for (int i = a.lights; i < b.lights; ++i) add(out, lightColour(i), light(i, false));
+    for (int i = b.lights; i < a.lights; ++i) add(out, kBlack, light(i, true));
     if (a.gear != b.gear) {
-        add(out, kBlack, box(kGearLeft - 1, kGearTop - 1, kGearLeft + 12 * kGearSize + 1, kGearTop + 10 * kGearSize + 1));
-        write(out, b.gear, kGearLeft, kGearTop, kGearSize, kWhite);
+        add(out, kBlack, box(kGearLeft - 1, kGearTop - 1, kGearLeft + kGearWidth + 1, kGearTop + kGearHeight + 1));
+        writeGear(out, b.gear);
+    }
+    return out;
+}
+
+// ---- the phone's arrow above the gauge --------------------------------------------------------------------------------
+// BMW's shapes as nbt_cluster picks them, as large as x 34..134, y 3..63 takes them. Filled polygons only: a circle as one,
+// a line as a band a segment. The near views' red border goes (too thin when small), their dark red side roads are grey.
+const int kArrowX = 84, kArrowY = 33, kArrowWidth = 100, kArrowHeight = 60;
+inline int arrowColour(uint32_t rgba) {              // -1: left out
+    switch (rgba) {
+        case 0xE12237FFu: case 0x4C5A51FFu: return -1;
+        case 0x5C1417FFu: case 0x323232FFu: case 0x98D9AEFFu: return kGrey;
+        default: return gv::fillIndex(rgba) == 0x0A ? kBlack : kWhite;
+    }
+}
+inline Pt rounded(double x, double y) { return pt((int)floor(x + 0.5), (int)floor(y + 0.5)); }
+// number: a roundabout's exit (1 to 9), in its ring; 0: none
+inline Shapes smallArrow(const gv::Items& all, int number) {
+    gv::Items v, seen;                               // seen: what is not black, which has to fit
+    for (size_t i = 0; i < all.size(); ++i) {
+        const int c = arrowColour(all[i].rgba);
+        if (c < 0 || all[i].p.empty()) continue;
+        v.push_back(all[i]);
+        if (c != kBlack) seen.push_back(all[i]);
+    }
+    Shapes out;
+    if (seen.empty()) return out;
+    int x0, y0, x1, y1;
+    gv::bounds(seen, x0, y0, x1, y1);
+    const double fx = (double)kArrowWidth / (x1 > x0 ? x1 - x0 : 1), fy = (double)kArrowHeight / (y1 > y0 ? y1 - y0 : 1);
+    const double f = fx < fy ? fx : fy, cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const gv::Item& it = v[i];
+        const unsigned char c = (unsigned char)arrowColour(it.rgba);
+        std::vector<carrow::V> q;
+        for (size_t k = 0; k < it.p.size(); ++k) q.push_back(carrow::mk(kArrowX + (it.p[k].x - cx) * f, kArrowY + (it.p[k].y - cy) * f));
+        Polygon p;
+        if (it.kind == gv::kFill) {
+            for (size_t k = 0; k < q.size(); ++k) p.push_back(rounded(q[k].x, q[k].y));
+            add(out, c, p);
+        } else if (it.kind == gv::kCircle) {
+            const double r = it.size * f / 2;
+            const int n = r < 4 ? 8 : r < 12 ? 16 : 24;
+            for (int k = 0; r >= 0.75 && k < n; ++k) p.push_back(rounded(q[0].x + r * cos(2 * M_PI * k / n), q[0].y + r * sin(2 * M_PI * k / n)));
+            if (!p.empty()) add(out, c, p);
+        } else {
+            const double h = it.size * f > 1 ? it.size * f / 2 : 0.5;
+            for (size_t k = 0; k + 1 < q.size(); ++k) {
+                const double len = hypot(q[k + 1].x - q[k].x, q[k + 1].y - q[k].y);
+                if (len < 0.01) continue;
+                const double ux = (q[k + 1].x - q[k].x) / len * h, uy = (q[k + 1].y - q[k].y) / len * h;
+                Polygon b;
+                b.push_back(rounded(q[k].x - ux - uy, q[k].y - uy + ux)); b.push_back(rounded(q[k].x - ux + uy, q[k].y - uy - ux));
+                b.push_back(rounded(q[k + 1].x + ux + uy, q[k + 1].y + uy - ux)); b.push_back(rounded(q[k + 1].x + ux - uy, q[k + 1].y + uy + ux));
+                add(out, c, b);
+            }
+        }
+    }
+    gv::NumberAt at;
+    if (number > 0 && number < 10 && gv::exitNumberAt(all, false, at)) {
+        const Pt m = rounded(kArrowX + (at.x - cx) * f, kArrowY + (at.y - cy) * f);
+        add(out, kBlack, box(m.x - 7, m.y - 6, m.x + 7, m.y + 6));
+        write(out, letter((char)('0' + number)), m.x - 6, m.y - 5);
     }
     return out;
 }

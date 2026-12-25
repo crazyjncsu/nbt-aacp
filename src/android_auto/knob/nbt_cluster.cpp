@@ -28,6 +28,7 @@
 // usage: nbt_cluster [--seconds N]      Needs LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib (DSI library).
 #include "most/client.hpp"
 #include "cluster_text.hpp"
+#include "m_dial.hpp"
 #include "m_gauge.hpp"
 #include "cluster_arrows.hpp"
 #include "cluster_detect.hpp"
@@ -1781,17 +1782,30 @@ int boxes(bool sixWb) {
     return found ? 0 : 1;
 }
 
-// ---- the M gauge (m_gauge.hpp) in a 6WA's HUD while nothing guides --------------------------------------------------------
+// ---- the M gauge in a 6WA's HUD -------------------------------------------------------------------------------------------
 // Only with the package file m-gauge, read at the start here and by the plugin, which then writes the engine speed and
-// BMW's guidance status. BMW's navigation comes first, then the phone's guidance, then the gauge.
+// BMW's guidance status. BMW's navigation comes first: while it draws, nothing is sent. The plain layout (m_gauge.hpp) has
+// the gauge while nothing guides. The colour HUD's (m_dial.hpp) keeps it during the phone's guidance too: the gauge and
+// the phone's arrow, small above it, are one picture in 0x04 / 0x05, the street, distance and bar stay the guidance's.
 struct Gauge {
     bool on, shown, colourHud;
-    unsigned drawA, drawB;
     mgauge::Scale scale;
-    mgauge::Picture last;
-    unsigned front;
+    mgauge::Car car;                                 // read once a turn of the main loop (look)
+    mgauge::Picture last;                            // the plain layout's
+    unsigned front;                                  // the buffer shown
     long long next;
-    Gauge() : on(false), shown(false), colourHud(false), drawA(mgauge::kDrawA), drawB(mgauge::kDrawB), front(mgauge::kDrawB), next(0) {}
+    // the colour HUD: a whole picture is some 50 messages of 15 ms. So a change is drawn over the shown buffer at once,
+    // and every kFreshMs the whole picture is drawn anew into the hidden one, a few shapes a turn, then swapped in: that
+    // puts right what the car's own warnings wiped, and keeps the number of shapes in a buffer small
+    enum { kFreshMs = 5000, kShapesATurn = 5, kGearMs = 1500 };
+    mdial::View seen, target;
+    mdial::Shapes arrow, queue;
+    size_t queued;
+    bool building;
+    long long freshAt;
+    unsigned items[2];
+    int gearWas; long long gearAt;                   // the last gear known, kept kGearMs: a shift may pass a code for none
+    Gauge() : on(false), shown(false), colourHud(false), front(mgauge::kDrawB), next(0), queued(0), building(false), freshAt(0), gearWas(-1), gearAt(0) { items[0] = items[1] = 0; }
     static bool line(const char* path, char* b, size_t size) {
         b[0] = 0;
         FILE* f = fopen(path, "r");
@@ -1806,69 +1820,117 @@ struct Gauge {
         if (!line("/var/opt/hmi/data/rw/NbtAndroidAutoRT/m-gauge", b, sizeof(b))) return;
         on = is6wa;
         colourHud = colour;
-        if (colourHud) { drawA = kF15Hud.drawA; front = drawB = kF15Hud.drawB; }
+        if (colourHud) front = kF15Hud.drawB;
         scale = mgauge::scaleOf(b);
         if (on) printf("[gauge] on: full scale %d, red line %d rpm, %s HUD\n", scale.maximum, scale.red, colourHud ? "colour" : "plain");
         else printf("[gauge] off: made for a 6WA only\n");
     }
-    static mgauge::Car car() {
-        mgauge::Car c;
+    // the car's values now; true: the gauge may show
+    bool look(long long t) {
+        if (!on) return false;
         char b[160]; int at = 0;
-        c.rpm = -1; c.rpmAt = 0;
+        car.rpm = -1; car.rpmAt = 0;
         line("/fs/ram3/nbt-aa-rpm", b, sizeof(b));   // "<when, ms> <CDS value>"
-        if (sscanf(b, "%lld %n", &c.rpmAt, &at) == 1 && at) c.rpm = mgauge::cdsNumber(b + at, "RPMSpeed");
-        c.gear = value("/fs/ram3/nbt-aa-gear", "gear");
-        c.pdc = value("/fs/ram3/nbt-aa-pdc", "PDCStatus");
-        c.bmwGuides = value("/fs/ram3/nbt-aa-bmwguidance", "guidanceStatus");
-        return c;
+        if (sscanf(b, "%lld %n", &car.rpmAt, &at) == 1 && at) car.rpm = mgauge::cdsNumber(b + at, "RPMSpeed");
+        car.gear = value("/fs/ram3/nbt-aa-gear", "gear");
+        if (mgauge::gearOf(car.gear)) { gearWas = car.gear; gearAt = t; }
+        else {
+            static int said = -2;
+            if (car.gear != said) { said = car.gear; printf("%9.3f [gauge] driving.gear %d is no gear we know\n", t / 1000.0, said); }
+            if (gearAt && t - gearAt < kGearMs) car.gear = gearWas;
+        }
+        car.bmwGuides = value("/fs/ram3/nbt-aa-bmwguidance", "guidanceStatus");
+        return mgauge::mayShow(car, t);
     }
-    // free: neither the phone nor BMW's navigation has the display
-    void step(long long t, bool free, bool bmw) {
+    // free: neither the phone nor BMW's navigation has the display; ok: look()'s answer
+    void step(long long t, bool free, bool bmw, bool ok) {
         if (!on) return;
         if (!bmw && !free) { hide(t); return; }
-        if (!bmw && t < next) return;                // five pictures a second
-        next = t + 200;
-        const mgauge::Car c = car();
-        if (bmw || c.bmwGuides > 0) {                // BMW's navigation draws or is about to: not even a clear
+        if (bmw || car.bmwGuides > 0) {              // BMW's navigation draws or is about to: not even a clear
             if (shown) printf("%9.3f [gauge] left to the iDrive navigation\n", t / 1000.0);
-            shown = false;
-        } else if (mgauge::mayShow(c, t)) draw(mgauge::compose(c.rpm, scale), t);
-        else hide(t);
+            shown = building = false;
+        } else if (!ok) hide(t);
+        else if (colourHud) dial(t);
+        else if (t >= next) {                        // five pictures a second
+            next = t + 200;
+            draw(mgauge::compose(car.rpm, mgauge::gearOf(car.gear), scale), t);
+        }
     }
-    void write(unsigned inst, const std::string& s) {   // coded as the guidance's in each layout
-        if (!colourHud) text(inst, s);
-        else if (inst == mgauge::kTop) hudText(inst, ctext::codePoints(s));
-        else hudNumber(inst, s);
+
+    // ---- the colour HUD ----
+    static unsigned other(unsigned buffer) { return buffer == kF15Hud.drawA ? kF15Hud.drawB : kF15Hud.drawA; }
+    void shape(unsigned buffer, const mdial::Shape& s) {
+        gvSet(buffer, 2, 0x219, 0); gvSet(buffer, 0, 0x21B, s.colour);
+        g_inst = buffer; g_item = items[buffer - kF15Hud.drawA];
+        polyline(s.p, 3);
+        items[buffer - kF15Hud.drawA] = g_item;
+        g_inst = kDraw;
     }
+    void shapes(unsigned buffer, const mdial::Shapes& v) { for (size_t i = 0; i < v.size(); ++i) shape(buffer, v[i]); }
+    // the whole picture into the hidden buffer: begun, then all of it or a part, then swapped in
+    void begin(const mdial::View& v) {
+        const unsigned back = other(front);
+        clearInst(back);
+        items[back - kF15Hud.drawA] = 0;
+        target = v;
+        queue = arrow;
+        const mdial::Shapes w = mdial::whole(v, scale);
+        queue.insert(queue.end(), w.begin(), w.end());
+        queued = 0; building = true;
+    }
+    void go(size_t most, long long t) {
+        const unsigned back = other(front);
+        for (; queued < queue.size() && most; --most) shape(back, queue[queued++]);
+        if (queued < queue.size()) return;
+        shapes(back, mdial::change(target, seen, scale));   // what changed meanwhile
+        swapInst(front, back); clearInst(front);
+        front = back; building = false; freshAt = t;
+    }
+    void whole(long long t) { seen = mdial::viewOf(car.rpm, car.gear, scale); begin(seen); go((size_t)-1, t); }
+    void update(long long t) {
+        const mdial::View v = mdial::viewOf(car.rpm, car.gear, scale);
+        shapes(front, mdial::change(seen, v, scale));
+        seen = v;
+        if (!building && t - freshAt >= kFreshMs) begin(seen);
+        if (building) go(kShapesATurn, t);
+    }
+    void dial(long long t) {                         // alone, nothing guides
+        if (shown) { update(t); return; }
+        printf("%9.3f [gauge] show\n", t / 1000.0);
+        clear6wa(kF15Hud);
+        gvForget(kF15Hud.drawA); gvForget(kF15Hud.drawB);   // someone else may have drawn there: every setter anew
+        // the texts and the bar are the guidance's; the containers were on where the gauge was first seen on a car
+        visible(kF15Hud.street, false); visible(kF15Hud.dist, false); visible(kF15Hud.unit, false);
+        hudSubs(true); visible(kF15Hud.bar, false);
+        arrow.clear();
+        whole(t);
+        visible(front, true);                        // a swap alone was not enough on the plain layout's own pair
+        visible(kF15Hud.area, true);
+        shown = true;
+    }
+    // during the phone's guidance, which has shown the area and shares its shown buffer: with a new arrow, all at once
+    void guided(const mdial::Shapes& a, unsigned& buffer, long long t) {
+        arrow = a; front = buffer;
+        whole(t);
+        buffer = front;
+    }
+
+    // ---- the plain layout ----
     void draw(const mgauge::Picture& p, long long t) {
         if (!shown || p.shapes != last.shapes) {
-            const unsigned back = front == drawA ? drawB : drawA;
-            if (!shown && colourHud) {   // the texts are in containers of their own there; the guidance's bar emptied
-                clearInst(front); hudSubs(true); bar(0, kF15Hud.bar);
-            }
-            clearInst(back); colour(back, colourHud ? mgauge::kColourWhite : mgauge::kFill);
-            if (colourHud) lineWidth(back, 0);
+            const unsigned back = front == mgauge::kDrawA ? mgauge::kDrawB : mgauge::kDrawA;
+            clearInst(back); colour(back, mgauge::kFill);
             g_inst = back; g_item = 0;
-            for (size_t i = 0; i < p.shapes.size(); ++i) {
-                std::vector<Pt> q;
-                for (size_t k = 0; k < p.shapes[i].size(); ++k) {
-                    const mgauge::Pt at = colourHud ? mgauge::onColourHud(p.shapes[i][k]) : p.shapes[i][k];
-                    q.push_back(P(at.x, at.y));
-                }
-                if (colourHud && i == p.mark) colour(back, mgauge::kColourRed);
-                polyline(q, 3);
-                if (colourHud && i == p.mark) colour(back, mgauge::kColourWhite);
-            }
+            for (size_t i = 0; i < p.shapes.size(); ++i) polyline(p.shapes[i], 3);
             g_inst = kDraw;
             swapInst(front, back);
             // the guidance switches both off at its show (g_wide6wa); a swap alone was not enough on its own pair
             if (!shown) visible(back, true);
-            if (colourHud) clearInst(front);   // as the guidance there
             front = back;
         }
-        if (!shown || p.top != last.top) write(mgauge::kTop, p.top);
-        if (!shown || p.number != last.number) write(mgauge::kNumber, p.number);
-        if (!shown || p.unit != last.unit) write(mgauge::kUnit, p.unit);
+        if (!shown || p.top != last.top) text(mgauge::kTop, p.top);
+        if (!shown || p.number != last.number) text(mgauge::kNumber, p.number);
+        if (!shown || p.unit != last.unit) text(mgauge::kUnit, p.unit);
         if (!shown) {
             printf("%9.3f [gauge] show\n", t / 1000.0);
             visible(mgauge::kTop, true); visible(mgauge::kNumber, true); visible(mgauge::kUnit, true);
@@ -1881,13 +1943,13 @@ struct Gauge {
         if (!shown) return;
         printf("%9.3f [gauge] hide\n", t / 1000.0);
         visible(mgauge::kArea, false);
-        visible(mgauge::kTop, false); visible(mgauge::kNumber, false); visible(mgauge::kUnit, false);
-        if (colourHud) {   // as hide6wa(): the texts emptied; the buffers stay on, the guidance's show does not switch them on
-            write(mgauge::kTop, ""); write(mgauge::kNumber, ""); write(mgauge::kUnit, "");
-            hudSubs(false);
-        } else visible(front, false);
-        clearInst(front);
-        shown = false;
+        if (colourHud) {   // the buffers stay on, the guidance's show does not switch them on
+            hudSubs(false); clearInst(kF15Hud.drawA); clearInst(kF15Hud.drawB);
+        } else {
+            visible(mgauge::kTop, false); visible(mgauge::kNumber, false); visible(mgauge::kUnit, false);
+            visible(front, false); clearInst(front);
+        }
+        shown = building = false;
     }
 };
 
@@ -2126,6 +2188,7 @@ int main(int argc, char** argv) {
 
     Gauge gauge;
     gauge.start(g_6wa, colourHud);
+    bool drawnDial = false;   // the guidance's arrow is the small one above the M gauge
     const long long t0 = nowMs();
     bool shown = false, barShown = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
@@ -2224,7 +2287,8 @@ int main(int argc, char** argv) {
             linkAt = 0; shown = false;
         }
         if (!want && linkAt && t - linkAt >= 3000) { linkAt = 0; gauge.shown = false; }   // the gauge as well
-        gauge.step(t, !want && !shown, bmw);   // before the guidance's show: the gauge goes first
+        const bool gaugeOk = gauge.look(t);
+        gauge.step(t, !want && !shown, bmw, gaugeOk);   // before the guidance's show: the gauge goes first
         if (g_hudProbe) {   // asked at the start, 3 s and 10 s later; an answer: the mirror on, everything drawn again
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {
@@ -2332,7 +2396,7 @@ int main(int argc, char** argv) {
                 // layout comes with BMW's guiding step, sent with the frames (below)
                 if (g_hudDev) { OneTerminal hud(true); visible(kIconA, false); visible(kIconB, false); }
             }
-            shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01";
+            shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01"; drawnDial = false;
             drawnKind = gv::kFar; hudStep = 0; arrivedAt = 0;
             shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear(); shownHudShield.clear();
         }
@@ -2380,7 +2444,32 @@ int main(int argc, char** argv) {
                                      n.exitNo != drawnExitNo ||
                                      limit != drawnLimit || alert != drawnAlert || where != drawnWhere || kind != drawnKind ||
                                      g_tune.version != drawnTune;
-                if (changed) {
+                // the colour HUD with the M gauge: the arrow small above it, always BMW's near shape, so the distance changes
+                // nothing. No room for the lane row, our speed sign and the alert there: they come back with the big arrow
+                const bool dial = colourHud && gaugeOk && big != kColourTest;
+                if (dial) {
+                    drawnKind = kind;                // only for the log
+                    if (!drawnDial || big != drawn || ang != drawnAngle || n.exits != drawnExits || n.exitNo != drawnExitNo) {
+                        printf("%9.3f [cluster] small arrow above the M gauge: type %d (%lld m)\n", nowMs() / 1000.0, big, n.dist);
+                        if (!drawnDial) { clearInst(layout.dec); clearInst(layout.dec + 1); clearInst(layout.lane); clearInst(layout.lane + 1); }
+                        gv::Items v;
+                        if (flag) v = flagItems(48, 37, 124, 107, big == 42);
+                        else if (!unknown) {
+                            const int near = btype == 11 ? gv::kLg : gv::viewOf(btype, 3, true);
+                            if (near != gv::kFar && g_gvNear[0][near].ok) v = gvNearItems(g_gvNear[0][near], btype, bout, d3);
+                            if (v.empty()) {
+                                v = gvCompass(g_gv[0]);
+                                const gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
+                                v.insert(v.end(), s.begin(), s.end());
+                            }
+                        }
+                        gauge.guided(mdial::smallArrow(v, isRoundabout(big) ? n.exitNo : 0), cur6waBuf, t);
+                        drawn = big; drawnAngle = ang; drawnExits = n.exits; drawnExitNo = n.exitNo;
+                        drawnDial = true;
+                    } else { gauge.update(t); cur6waBuf = gauge.front; }
+                } else if (changed || drawnDial) {
+                    if (drawnDial) drawnKind = gv::kLg;   // the guiding arrow's pair drawn too
+                    drawnDial = gauge.building = false;
                     g_tuneXf = g_wide6wa;   // cluster-6wa-tune moves and scales what goes into the wide area (polyline)
                     g_tuneExtra = (big == 9 || big == 10 || big == 17 || big == 18) && kind != gv::kFar ? 0.95 : 1;   // a sharp turn's near view a little smaller
                     const unsigned nextBuf = g_wide6wa ? (cur6waBuf == k6waWideA ? k6waWideB : k6waWideA)

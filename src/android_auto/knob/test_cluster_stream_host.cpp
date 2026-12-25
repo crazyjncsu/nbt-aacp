@@ -34,6 +34,7 @@
 #define MOST_CLIENT_HPP   // the car's client is not compiled here: the stub below
 #include "most/ids.hpp"
 #include "most/msg.hpp"
+#include "test_raster.hpp"
 
 namespace host {
 struct Setup { const char* name; const char* args[4]; const char* files[4]; bool hud, f15; };
@@ -84,8 +85,9 @@ void drop(const std::string& path) { unlink(real(path.c_str()).c_str()); g_mtime
 const char* const kPkg = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/";
 const char* const kNavFile = "/fs/ram3/nbt-aa-native/nav.state";
 const char* const kSpeedFile = "/fs/ram3/nbt-aa-speedlimit";
-struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, foreign, lights, stale, away; int rpm; std::string carFile, car; };
+struct Step { long at; std::string label, nav, speed, speedWord; bool keepNav, foreign, lights, stale, away; int rpm, climb; std::string carFile, car; };
 int g_rpm = -1;                     // written at each of the main loop's sleeps with its time, as the plugin does; -1: no longer
+int g_climb = 0;                    // added to it at each of those sleeps
 std::vector<Step> g_script;
 size_t g_next = 0;
 long g_end = 0;
@@ -106,10 +108,12 @@ void runScript() {
         if (s.stale) g_mtime[kNavFile] = -1;   // an hour old from here on
         if (s.foreign && g_foreign) g_foreign();
         if (s.away && g_away) g_away();
-        if (s.rpm != -2) g_rpm = s.rpm;
+        if (s.rpm != -2) g_rpm = s.rpm - s.climb;
+        g_climb = s.climb;
         if (!s.carFile.empty()) put("/fs/ram3/nbt-aa-" + s.carFile, s.car + "\n");
     }
     if (g_rpm >= 0) {
+        g_rpm += g_climb;
         char b[80]; snprintf(b, sizeof(b), "%lld {\"RPMSpeed\":%d}\n", g_ms, g_rpm);
         put("/fs/ram3/nbt-aa-rpm", b);
     }
@@ -129,7 +133,7 @@ std::string nav(int type, long long dist, const char* extra = "", int unit = 1, 
 }
 void step(long len, const std::string& label, const std::string& navText, const char* speed = "", const char* word = "") {
     Step s; s.at = g_end; s.label = label; s.nav = navText; s.speed = speed; s.speedWord = word;
-    s.keepNav = s.foreign = s.lights = s.stale = s.away = false; s.rpm = -2;
+    s.keepNav = s.foreign = s.lights = s.stale = s.away = false; s.rpm = -2; s.climb = 0;
     g_script.push_back(s);
     g_end += len;
 }
@@ -201,7 +205,8 @@ void buildScript(bool brief) {
     step(8, "the end", nav(11, 500));
 }
 
-// the M gauge: a label starting with "gauge" has it on the display, "none" nothing of ours, "guides" the phone's guidance
+// the M gauge: a label starting with "gauge" has it on the display, "none" nothing of ours, "guides" the phone's guidance,
+// on the colour HUD with the gauge below its arrow, "plain" there the guidance alone
 void carStep(long len, const char* label, int rpm, const char* file = "", const char* value = "") {
     step(len, label, ""); Step& s = g_script.back();
     s.keepNav = true; s.rpm = rpm; s.carFile = file; s.car = value;
@@ -209,27 +214,36 @@ void carStep(long len, const char* label, int rpm, const char* file = "", const 
 void buildGaugeScript() {
     step(1, "none: no car data", "-");
     carStep(1, "none: gear", -2, "gear", "{\"gear\":3}");
-    carStep(1, "none: parking display", -2, "pdc", "{\"PDCStatus\":2}");
     carStep(10, "none: BMW's guidance not known", 800);
     carStep(10, "gauge: idle", 800, "bmwguidance", "{\"guidanceStatus\":0}");
     carStep(10, "gauge: the same speed", 800);
     carStep(10, "gauge: faster", 3000);
     carStep(10, "gauge: past the red line", 5500);
-    carStep(10, "none: in D", 800, "gear", "{\"gear\":5}");
-    carStep(10, "gauge: in Park again", 800, "gear", "{\"gear\":3}");
+    carStep(10, "gauge: driving in first", 2000, "gear", "{\"gear\":5}");
+    carStep(10, "gauge: driving in fourth", 3500, "gear", "{\"gear\":8}");
+    carStep(10, "gauge: a shift, no gear for a moment", 3600, "gear", "{\"gear\":15}");
+    carStep(10, "gauge: driving in fifth", 2500, "gear", "{\"gear\":9}");
+    carStep(70, "gauge: long enough to be drawn anew", 2600);
+    carStep(70, "gauge: drawn anew while the speed climbs", 2600); g_script.back().climb = 25;
+    carStep(2, "gauge: back", 2600);
     step(20, "guides: a turn", nav(7, 400));
+    carStep(20, "guides: the engine speed changes", 4200);
+    step(14, "guides: near, the same turn", nav(7, 90));
+    // 5.4 s after the turn: the picture anew is half drawn then
+    step(20, "guides: a roundabout", nav(34, 90, "exitno=3\n"));
+    carStep(45, "plain: the engine is off", -1);
+    carStep(20, "guides: it runs again", 1500);
     step(12, "gauge: guidance ended", "status=0\ntype=0\n");
     carStep(50, "gauge: drawn again after the network was away", 800); g_script.back().away = true;
-    carStep(10, "none: parking display on", -2, "pdc", "{\"PDCStatus\":1}");
-    carStep(10, "gauge: parking display off", -2, "pdc", "{\"PDCStatus\":2}");
-    carStep(14, "gauge: the engine speed no longer comes", -1);
+    carStep(25, "gauge: the engine speed no longer comes", -1);
     carStep(10, "none: it is old", -1);
     carStep(10, "gauge: it comes again", 900);
     carStep(10, "silent: BMW's navigation starts", 1200, "bmwguidance", "{\"guidanceStatus\":1}");
     carStep(10, "gauge: BMW's navigation ended", 1300, "bmwguidance", "{\"guidanceStatus\":0}");
     carStep(190, "silent: BMW's navigation draws", 1400); g_script.back().foreign = true;
     carStep(30, "again after its last drawing", 1500);
-    carStep(10, "the last speed, then the program's end", 1500);
+    carStep(20, "gauge: the last speed", 1500);
+    carStep(1, "the program's end", 1500);
 }
 
 // ---- the clock, the files -------------------------------------------------------------------------------------------
@@ -432,16 +446,29 @@ static void checkStream(const host::Setup& s, const std::string& path, bool shap
 }
 
 // the M gauge's stream: what is on the display at the end of each step, by the commands so far, and who sent what in it
-static void checkGauge(const host::Setup& s, const std::string& path) {
+static void checkGauge(const host::Setup& s, const std::string& path, bool shapes) {
     FILE* f = fopen(path.c_str(), "r");
-    const std::string who = s.name;
+    const std::string who = std::string(s.name) + (shapes ? "" : ", no shapes");
     check(who + ": a stream", f != 0);
     if (!f) return;
     const bool colourHud = !strcmp(s.name, "gauge-6wa-f15");
     const bool mine = colourHud || !strcmp(s.name, "gauge-6wa");
     const unsigned bufA = colourHud ? 0x04 : 0x07, bufB = colourHud ? 0x05 : 0x08;
+    // the speed and gear on the display at a step's end, by its label
+    static const struct { const char* label; int rpm, gear; } kSeen[] = {
+        { "gauge: idle", 800, 3 }, { "gauge: faster", 3000, 3 }, { "gauge: past the red line", 5500, 3 }, { "gauge: driving in first", 2000, 5 },
+        { "gauge: driving in fourth", 3500, 8 }, { "gauge: a shift, no gear for a moment", 3600, 8 }, { "gauge: driving in fifth", 2500, 9 },
+        { "gauge: long enough to be drawn anew", 2600, 9 }, { "gauge: drawn anew while the speed climbs", 4325, 9 },
+        { "guides: a turn", 2600, 9 }, { "guides: the engine speed changes", 4200, 9 },
+        { "guides: near, the same turn", 4200, 9 }, { "guides: a roundabout", 4200, 9 }, { "guides: it runs again", 1500, 9 },
+        { "gauge: guidance ended", 1500, 9 }, { "gauge: drawn again after the network was away", 800, 9 }, { "gauge: it comes again", 900, 9 },
+        { "gauge: BMW's navigation ended", 1300, 9 }, { "gauge: the last speed", 1500, 9 } };
+    const mgauge::Scale scale = mgauge::scaleOf("");
     std::map<unsigned, long> polys;                   // what each buffer holds
-    long red = 0, outside = 0;
+    std::map<unsigned, Raster> pictures;
+    std::map<unsigned, unsigned> fill;
+    Raster ring;                                      // the picture with the roundabout
+    long outside = 0, most = 0, seen = 0;
     std::map<unsigned, bool> on;                      // the areas shown
     std::map<unsigned, std::string> texts;
     char* line = 0; size_t cap = 0;
@@ -457,19 +484,44 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
         if (!more || line[0] == '#') {
             if (!label.empty()) {
                 ++steps;
-                const bool gauge = !label.find("gauge"), none = !label.find("none"), guides = !label.find("guides");
+                const bool gauge = !label.find("gauge"), none = !label.find("none"), guides = !label.find("guides"), plain = !label.find("plain");
                 const bool drawn = (on[bufA] && polys[bufA]) || (on[bufB] && polys[bufB]);
-                // the colour HUD's guidance has the same texts and buffers: there none of the gauge's words may be left
-                const bool subs = !colourHud || (on[0x09] && on[0x0A] && on[0x0B] && on[0x0F] && on[0x11] && on[0x13] && on[0x14]);
-                const bool rpm = texts[0x0C].find("RPM") != std::string::npos || texts[0x0D] == "GEAR";
-                const bool ok = !mine ? true : gauge ? on[0x01] && drawn && End::texts(on) && subs && rpm :
-                                none ? !drawn && End::noTexts(on) && !on[0x01] && !(colourHud && rpm) :
-                                guides ? on[0x01] && (colourHud ? !rpm && on[0x13] && on[0x14] && End::texts(on) : !drawn && End::noTexts(on)) : true;
+                bool ok = true;
+                if (mine && !colourHud)
+                    ok = gauge ? on[0x01] && drawn && End::texts(on) && texts[0x0D] == "GEAR" :
+                         none ? !drawn && End::noTexts(on) && !on[0x01] :
+                         guides || plain ? on[0x01] && !drawn && End::noTexts(on) : true;
+                else if (mine)   // the bar's area is the guidance's
+                    ok = gauge ? on[0x01] && drawn && End::noTexts(on) && !on[0x13] : none ? !drawn && End::noTexts(on) && !on[0x01] :
+                         guides ? on[0x01] && drawn && End::texts(on) && on[0x13] : plain ? on[0x01] && End::texts(on) && on[0x13] : true;
                 if (!ok) { wrong = true; printf("  %s: wrong at the end of \"%s\"\n", s.name, label.c_str()); }
+                for (size_t i = 0; mine && i < sizeof(kSeen) / sizeof(kSeen[0]); ++i) {
+                    if (label != kSeen[i].label || (guides && !colourHud)) continue;
+                    ++seen;
+                    const char gear = mgauge::gearOf(kSeen[i].gear);
+                    if (!colourHud) { check(who + ": the gear, " + label, texts[0x10] == std::string(1, gear)); continue; }
+                    // what is seen from the gauge's top down is the picture of just this speed and gear
+                    const Raster& is = pictures[on[bufA] ? bufA : bufB];
+                    Raster want;
+                    const mdial::Shapes w = mdial::whole(mdial::viewOf(kSeen[i].rpm, kSeen[i].gear, scale), scale);
+                    for (size_t k = 0; k < w.size(); ++k) want.fill(w[k].p, w[k].colour);
+                    bool same = true, arrow = false;
+                    for (int y = 0; y < Raster::kH; ++y) for (int x = 0; x < Raster::kW; ++x) {
+                        if (y >= 65) same = same && is.pixel(x, y) == want.pixel(x, y);
+                        else arrow = arrow || is.pixel(x, y);
+                    }
+                    check(who + ": the picture, " + label, same && on[bufA] != on[bufB]);
+                    if (label == "guides: a roundabout") ring = is;
+                    if (label == "guides: it runs again") {   // the same roundabout, and another engine speed
+                        bool alike = true;
+                        for (int y = 0; y < 65; ++y) for (int x = 0; x < Raster::kW; ++x) alike = alike && is.pixel(x, y) == ring.pixel(x, y);
+                        check(who + ": nothing left of the arrow before", alike);
+                    }
+                    check(who + ": an arrow above it only while the phone guides, " + label, arrow == (guides && shapes));
+                }
                 if (!label.find("silent") && sent) { silent = false; printf("  %s: %ld messages in \"%s\"\n", s.name, sent, label.c_str()); }
                 if (label == "gauge: the same speed") repeats = sent;
-                if (mine && label == "gauge: past the red line") check(who + ": SHIFT past the red line", texts[0x0C] == "5500 / 6000 SHIFT");
-                if (mine && !label.find("again after its last")) check(who + ": the last speed", texts[0x0C] == "1500 / 6000 RPM" && texts[0x10] == "P");
+                if (mine && !colourHud && label == "gauge: past the red line") check(who + ": SHIFT past the red line", texts[0x0C] == "5500 / 6000 SHIFT");
             }
             if (!more) break;
             label = line + 2; while (!label.empty() && isspace((unsigned char)label[label.size() - 1])) label.erase(label.size() - 1);
@@ -487,28 +539,34 @@ static void checkGauge(const host::Setup& s, const std::string& path) {
         if (fkt == 0x204 && d.size() == 3) on[a] = d[2] != 0;
         if (fkt == 0x20E && d.size() == 4) { on[a] = false; on[(d[2] << 8) | d[3]] = true; }
         if (fkt == 0x210) { std::string t; for (size_t i = 3; i + 1 < d.size(); ++i) if (d[i]) t += (char)d[i]; texts[a] = t; }
-        if (fkt == 0x220) polys[a] = 0;
-        if (fkt == 0x21D) ++polys[a];
-        if (fkt == 0x21B && (a == bufA || a == bufB) && !label.find("gauge") && d.size() == 3 && d[2] == 0x02) ++red;
-        if (fkt == 0x21D && (a == 0x07 || a == 0x08 || (colourHud && (a == bufA || a == bufB) && !label.find("gauge")))) {
-            ++gaugePolys;
-            if (!label.find("guides")) wrong = true;
-            for (size_t i = 6; colourHud && i + 3 < d.size(); i += 4) {
-                const unsigned x = (d[i] << 8) | d[i + 1], y = (d[i + 2] << 8) | d[i + 3];
-                if (x < 43 || x > 129 || y < 37 || y > 107) ++outside;
+        if (fkt == 0x220) { polys[a] = 0; pictures[a].clear(); }
+        if (fkt == 0x21B && d.size() == 3) fill[a] = d[2];
+        if (fkt == 0x21D) {
+            most = std::max(most, ++polys[a]);
+            std::vector<carrow::Pt> p;
+            for (size_t i = 6; i + 3 < d.size(); i += 4) {
+                const carrow::Pt q = { (int16_t)((d[i] << 8) | d[i + 1]), (int16_t)((d[i + 2] << 8) | d[i + 3]) };
+                p.push_back(q);
+            }
+            if (!p.empty()) pictures[a].fill(p, (unsigned char)fill[a]);
+            const bool here = a == bufA || a == bufB;
+            if (colourHud ? here && label.find("plain") : here) {
+                ++gaugePolys;
+                if (!colourHud && !label.find("guides")) wrong = true;
+                for (size_t i = 0; colourHud && i < p.size(); ++i) if (p[i].x < 24 || p[i].x > 144 || p[i].y < 0 || p[i].y > 120) ++outside;
             }
         }
     }
     free(line);
     fclose(f);
-    check(who + ": ran to the script's end", steps == 23);
+    check(who + ": ran to the script's end", steps == 31);
     if (!mine) { check(who + ": no gauge", !gaugePolys); return; }
-    check(who + ": at each step what belongs there", !wrong);
+    check(who + ": at each step what belongs there", !wrong && seen == (colourHud ? 19 : 14));
     check(who + ": BMW's navigation gets not one message", silent);
     check(who + ": an unchanged speed sends nothing", repeats == 0);
     check(who + ": drawn", gaugePolys > 0);
     check(who + ": gone at the program's end", End::noTexts(on) && !on[0x01] && !(on[bufA] && polys[bufA]) && !(on[bufB] && polys[bufB]));
-    if (colourHud) check(who + ": inside the arrow's place, a red mark", !outside && red > 0);
+    if (colourHud) check(who + ": inside what the HUD shows, no buffer with more than 250 shapes", !outside && most <= 250);
 }
 
 int main(int argc, char** argv) {
@@ -539,7 +597,7 @@ int main(int argc, char** argv) {
             int status = 0;
             waitpid(pid, &status, 0);
             check(std::string(host::kSetups[i].name) + ": the program ended by itself", WIFEXITED(status) && WEXITSTATUS(status) == 0);
-            if (!strncmp(host::kSetups[i].name, "gauge", 5)) checkGauge(host::kSetups[i], out);
+            if (!strncmp(host::kSetups[i].name, "gauge", 5)) checkGauge(host::kSetups[i], out, with != 0);
             else checkStream(host::kSetups[i], out, with != 0);
             unlink(out);
         }

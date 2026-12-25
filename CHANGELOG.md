@@ -6,9 +6,10 @@ Settings > About shows it for each slot.
 
 ## Unreleased (fork valinet/nbt-android-auto)
 
-- 6WA with a head-up display: Sport HUD's M gauge (engine speed, red line, gear) while nothing guides, drawn by
-  `nbt_cluster` itself, so it and the guidance no longer disturb each other. On the plain and on the colour HUD's layout. Off unless the package has the file
-  `m-gauge`; only in Park ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md#the-m-gauge)): host, not tried in a car.
+- 6WA with a head-up display: Sport HUD's M gauge (engine speed, shift lights, red line, gear), drawn by `nbt_cluster`
+  itself, so it and the guidance no longer disturb each other. In every gear, also while driving. On the colour HUD it
+  stays during the phone's guidance, with the arrow small above it. Off unless the package has the file `m-gauge`
+  ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md#the-m-gauge)): host, this picture not tried in a car.
 - Wireless CarPlay ended by itself while driving (car log, 2026-12-24): the iPhone ends a session when its keep-alive has
   no answer for 10 s, and a lost packet of ours went out again only after 1.5, 4.5 and 10.5 s. Now after 0.3, 0.9, 2.1,
   4.5 and 9.3 s; a lost knob turn or swipe is no longer stuck for 1.5 s either. Wireless Android Auto uses the same: host.
