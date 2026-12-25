@@ -10,10 +10,6 @@ using namespace mgauge;
 static int g_n, g_bad;
 static void check(const char* what, bool ok) { ++g_n; if (!ok) { ++g_bad; printf("FAIL %s\n", what); } }
 static bool scale(const char* text, int maximum, int red) { const Scale s = scaleOf(text); return s.maximum == maximum && s.red == red; }
-static bool shows(int rpm, int gear, int bmw, long long age) {
-    Car c; c.rpm = rpm; c.gear = gear; c.bmwGuides = bmw; c.rpmAt = 100000;
-    return mayShow(c, 100000 + age);
-}
 static bool inside(const Picture& p) {
     for (size_t i = 0; i < p.shapes.size(); ++i)
         for (size_t k = 0; k < p.shapes[i].size(); ++k) {
@@ -41,14 +37,14 @@ static void dial() {
     bool in = true, same = true;
     const Scale scales[] = { { 7000, 6500 }, { 6000, 5000 }, { 3000, 1500 }, { 12000, 12000 }, { 8000, 7200 } };
     for (size_t s = 0; s < sizeof(scales) / sizeof(scales[0]); ++s) {
-        for (int rpm = 0; rpm <= 13000; rpm += 50) in = in && within(mdial::whole(mdial::viewOf(rpm, rpm / 50 % 14, scales[s]), scales[s]), 24, 60, 144, 120);
+        for (int rpm = 0; rpm <= 13000; rpm += 50) in = in && within(mdial::whole(mdial::viewOf(rpm, rpm / 50 % 14, scales[s]), scales[s]), 24, mdial::kLightTop, 144, 112);
         // a drive: every change over the picture before
         mdial::View was = mdial::viewOf(800, 3, scales[s]);
         Raster r; paint(r, mdial::whole(was, scales[s]));
         for (int k = 0; k < 60; ++k) {
             const mdial::View now = mdial::viewOf((k * 2371) % 7600, 1 + (k / 4) % 13, scales[s]);
             const mdial::Shapes c = mdial::change(was, now, scales[s]);
-            in = in && within(c, 24, 60, 144, 120);
+            in = in && within(c, 24, mdial::kLightTop, 144, 112);
             paint(r, c); was = now;
             Raster w; paint(w, mdial::whole(now, scales[s]));
             same = same && r.same(w);
@@ -61,14 +57,14 @@ static void dial() {
     check("the shift lights", mdial::lights(5999, s) == 0 && mdial::lights(6000, s) == 1 && mdial::lights(6499, s) == 6 && mdial::lights(6500, s) == 9);
     check("the scale's ends", mdial::step(0, s) == 0 && mdial::step(7000, s) == mdial::kSteps && mdial::step(9000, s) == mdial::kSteps);
     Raster a, b; paint(a, mdial::whole(mdial::viewOf(3000, 5, s), s)); paint(b, mdial::whole(mdial::viewOf(3000, 15, s), s));
-    check("an unknown gear: none drawn", !a.same(b) && !b.pixel(60, 110));
+    check("an unknown gear: none drawn", !a.same(b) && !b.pixel(60, mdial::kGearTop + 9));
     // an arrow like BMW's: a black disc, a red border, a line, a circle
     const Pt body[] = { { 60, 20 }, { 200, 20 }, { 200, 160 }, { 60, 160 } }, line[] = { { 60, 20 }, { 200, 160 } }, mid[] = { { 130, 90 } };
     gv::Items v;
     v.push_back(item(gv::kFill, 0xE12237FFu, 0, body, 4)); v.push_back(item(gv::kStroke, 0xC0C0C0FFu, 9, line, 2));
     v.push_back(item(gv::kCircle, 0x5C1417FFu, 60, mid, 1));
     const mdial::Shapes small = mdial::smallArrow(v, 3);
-    check("a small arrow in its place above the gauge", !small.empty() && within(small, 33, 2, 135, 66));
+    check("a small arrow in its place above the gauge", !small.empty() && within(small, 33, 2, 135, 58));
     bool red = false; for (size_t i = 0; i < small.size(); ++i) red = red || small[i].colour == 0x02;
     check("without BMW's red border; no items, no arrow", !red && mdial::smallArrow(gv::Items(), 0).empty());
 }
@@ -88,13 +84,27 @@ int main() {
     check("a scale not taken", scale("7000", 6000, 5000) && scale("5000 6000", 6000, 5000) && scale("7000 6500 1", 6000, 5000) &&
                                scale("99999 5000", 6000, 5000) && scale("fast", 6000, 5000));
 
-    check("with the engine running", shows(800, 3, 0, 0) && shows(800, 3, 0, kRpmMaxAgeMs));
-    check("not with an old engine speed, nor one from after now", !shows(800, 3, 0, kRpmMaxAgeMs + 1) && !shows(800, 3, 0, -1));
-    check("not with the engine off or its speed unknown", !shows(0, 3, 0, 0) && !shows(-1, 3, 0, 0) && !shows(16001, 3, 0, 0));
-    bool every = true;
-    for (int gear = -1; gear < 20; ++gear) every = every && shows(800, gear, 0, 0);
-    check("in every gear, also an unknown one", every);
-    check("not while BMW's navigation guides or that is unknown", !shows(800, 3, 1, 0) && !shows(800, 3, -1, 0));
+    Car c;
+    check("before the car said anything: no gauge", !c.ready() && c.rpmAt(5) == 0);
+    c.speed("100000 {\"RPMSpeed\":800}\n");
+    check("BMW's navigation not known: no gauge", !c.ready());
+    c.guidance("{\"guidanceStatus\":0}\n"); c.gearRead("{\"gear\":8}\n", 100000);
+    check("both known: the gauge", c.ready() && c.rpmAt(100100) == 800 && gearOf(c.gear) == '4');
+    c.speed(""); c.speed("100200 "); c.speed("100200 {\"RPM"); c.speed("100200 {\"error\":400}"); c.speed("100200 {\"RPMSpeed\":65535}");
+    c.guidance(""); c.guidance("{\"guid"); c.guidance("{\"error\":400}"); c.gearRead("", 100200); c.gearRead("{\"gear\":", 109000);
+    check("an empty, half written or senseless file changes nothing", c.ready() && c.rpmAt(100300) == 800 && gearOf(c.gear) == '4');
+    check("a steady engine speed is kept", c.rpmAt(100000 + kRpmKeptMs) == 800 && c.turning(100000 + kRpmKeptMs));
+    check("not for ever, and the gauge stays", c.rpmAt(100001 + kRpmKeptMs) == 0 && !c.turning(100001 + kRpmKeptMs) && c.ready());
+    c.gearRead("{\"gear\":8}", 200000); c.gearRead("{\"gear\":15}", 201000);
+    check("a shift passes a code for none", gearOf(c.gear) == '4');
+    c.gearRead("{\"gear\":15}", 201500);
+    check("longer than that it is none", !gearOf(c.gear));
+    c.gearRead("{\"gear\":9}", 201600);
+    check("the next gear at once", gearOf(c.gear) == '5');
+    c.speed("300000 {\"RPMSpeed\":0}");
+    check("the engine off: ready, not turning", c.ready() && !c.turning(300000));
+    c.guidance("{\"guidanceStatus\":1}");
+    check("BMW's navigation guides: no gauge", !c.ready());
     check("the gears", gearOf(1) == 'N' && gearOf(2) == 'R' && gearOf(3) == 'P' && gearOf(5) == '1' && gearOf(12) == '8' &&
                        !gearOf(-1) && !gearOf(0) && !gearOf(4) && !gearOf(13) && !gearOf(15));
 

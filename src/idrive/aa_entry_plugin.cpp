@@ -572,8 +572,10 @@ void cdsLog(const char* name,const char* file,const bmw::BasicString<unsigned sh
     char text[160];cdsText(v,text,sizeof(text));
     char line[200];snprintf(line,sizeof(line),"CDS %s = '%s'",name,text);
     plog(line,0);
-    int fd=open(file,O_WRONLY|O_CREAT|O_TRUNC,0644);
-    if(fd>=0){size_t l=strlen(text);text[l]='\n';write(fd,text,l+1);close(fd);}
+    // whole or not at all, by a rename: a reader met the emptied file (the HUD gauge went off for it, car 2026-12-25)
+    char made[160];snprintf(made,sizeof(made),"%s.new",file);
+    int fd=open(made,O_WRONLY|O_CREAT|O_TRUNC,0644);
+    if(fd>=0){size_t l=strlen(text);text[l]='\n';const bool ok=write(fd,text,l+1)==(ssize_t)(l+1);close(fd);if(ok)rename(made,file);}
 }
 volatile int g_gear=-1;   // the last driving.gear number (pdc_state.hpp), -1 not known yet
 // for CarPlay's location, only with car-gps-on (g_gpsOn, CdsSubscribe): vehicle_feed.hpp

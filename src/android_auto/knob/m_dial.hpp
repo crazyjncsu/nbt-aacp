@@ -5,7 +5,8 @@
 // After Sport HUD by ryseek, https://github.com/dmorgan2010/sport-hud (docs/m-view.png, renderer/render.cpp mView()),
 // PolyForm Noncommercial License 1.0.0 (NOTICE.md). Sport HUD sends video to an NBT Evo's display. This display takes
 // filled polygons only: a picture sent to its 286 x 150 area 0x15 is accepted and not shown (Metsavend's F11, discussion
-// 85). So the shapes are made for its own pixels, x 24..144 and y 0..120 there: whole numbers, edges level, upright or at
+// 85). So the shapes are made for its own pixels, x 24..144 and y 0..112 there (the owner's F10 cuts at y 115 or 116,
+// photos 2026-12-25; the F11 of that discussion at 120): whole numbers, edges level, upright or at
 // 45 degrees, strokes of an even width.
 // A whole picture is some 60 messages of 15 ms, so between two of them only what changed is drawn over it: a piece of the
 // scale, a light, the gear (on a black box; black is nothing on a windscreen).
@@ -36,7 +37,7 @@ inline Polygon box(int x0, int y0, int x1, int y1) {
 
 // The scale: a slope of 45 degrees, a short bend and a long flat part, 6 thick. It is cut into steps with whole corners,
 // so a piece drawn over another covers it exactly.
-const int kTop = 78, kSlope = 16, kBend = 3, kBendEnd = 55, kFlat = 88, kSteps = kSlope + kBend + kFlat;
+const int kTop = 70, kSlope = 16, kBend = 3, kBendEnd = 55, kFlat = 88, kSteps = kSlope + kBend + kFlat;
 inline Pt upper(int i) {
     static const int b[kBend][2] = { { -14, 6 }, { -10, 3 }, { -4, 1 } };
     if (i < kSlope) return pt(kBendEnd - 14 - (kSlope - i), kTop + 6 + (kSlope - i));
@@ -155,8 +156,9 @@ inline void write(Shapes& out, const std::vector<Polygon>& v, int left, int top)
     }
 }
 // the gear: a letter 23 x 19, each stroke 6 wide and 4 high (3 or 4 in the middle). Its left edge is where the scale's bend
-// ends, its foot the area's (y 120)
+// ends, its foot the lowest thing of all
 const int kGearLeft = kBendEnd - 2, kGearTop = kTop + 23, kGearWidth = 23, kGearHeight = 19;
+const int kFoot = kGearTop + kGearHeight;             // 112: some 3 above where the HUD cuts
 inline void writeGear(Shapes& out, char c) {
     static const int y[] = { 0, 2, 4, 6, 8, 10, 11, 13, 15, 17, 19 };
     std::vector<Polygon> v = letter(c);
@@ -213,9 +215,9 @@ inline Shapes change(const View& a, const View& b, const Scale& s) {
 }
 
 // ---- the phone's arrow above the gauge --------------------------------------------------------------------------------
-// BMW's shapes as nbt_cluster picks them, as large as x 34..134, y 3..65 takes them. Filled polygons only: a circle as one,
+// BMW's shapes as nbt_cluster picks them, as large as x 34..134, y 3..57 takes them. Filled polygons only: a circle as one,
 // a line as a band a segment. The near views' red border goes (too thin when small), their dark red side roads are grey.
-const int kArrowX = 84, kArrowY = 34, kArrowWidth = 100, kArrowHeight = 62;
+const int kArrowX = 84, kArrowY = 30, kArrowWidth = 100, kArrowHeight = 54;
 inline int arrowColour(uint32_t rgba) {              // -1: left out
     switch (rgba) {
         case 0xE12237FFu: case 0x4C5A51FFu: return -1;

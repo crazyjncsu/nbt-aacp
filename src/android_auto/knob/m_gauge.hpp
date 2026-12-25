@@ -25,7 +25,8 @@ typedef std::vector<Pt> Polygon;
 const unsigned kArea = 0x01, kDrawA = 0x07, kDrawB = 0x08, kTop = 0x0C, kNumber = 0x10, kUnit = 0x0D;
 const unsigned char kFill = 2;                       // the fill colour (21B), very light
 const int kMinX = 33, kMaxX = 87, kMinY = 29, kMaxY = 73;   // what of the buffers the HUD shows
-const int kRpmMaxAgeMs = 3000;                       // an engine speed older than this is not shown
+const int kRpmKeptMs = 60000;                        // an engine speed is kept this long: the car sends one only when it changes
+const int kGearKeptMs = 1500;                        // a gear through a code for none: a shift passes one
 
 // the package file m-gauge: "<full scale> <red line>" in rpm; empty or not understood: the defaults
 struct Scale { int maximum, red; };
@@ -45,19 +46,36 @@ inline int cdsNumber(const char* p, const char* key) {
     return n < 0 ? -1 : n;
 }
 
-// the car's values, -1: not known
-struct Car {
-    int rpm, gear, bmwGuides;                        // engine.RPMSpeed, driving.gear, navigation.guidanceStatus
-    long long rpmAt;                                 // when rpm came (the monotonic clock, ms)
-};
 // driving.gear: 1 N, 2 R, 3 P, 5..12 the gears 1..8 (Sport HUD, seen on a G30: 8 in fourth); 0: not known
 inline char gearOf(int code) {
     return code >= 5 && code <= 12 ? (char)('1' + code - 5) : code == 1 ? 'N' : code == 2 ? 'R' : code == 3 ? 'P' : 0;
 }
-// With the engine running, in Park and on the road, while BMW's navigation is known to be idle; a gear not known: none shown
-inline bool mayShow(const Car& c, long long now) {
-    return c.bmwGuides == 0 && c.rpm > 0 && c.rpm <= 16000 && now >= c.rpmAt && now - c.rpmAt <= kRpmMaxAgeMs;
-}
+// The car's values, -1: never known. Each is kept until the car says another: the files are written only at a change, so an
+// old one is as good as a new one, and one read while it is written is empty (car 2026-12-25: at a steady 40 mph an engine
+// speed "older than 3 s" took the gauge away and put the full size arrow there for a second).
+struct Car {
+    int rpm, gear, bmwGuides;                        // engine.RPMSpeed, driving.gear, navigation.guidanceStatus
+    long long rpmCame, gearCame;                     // when the speed came, when a gear we know was last read (monotonic, ms)
+    Car() : rpm(-1), gear(-1), bmwGuides(-1), rpmCame(0), gearCame(0) {}
+    void speed(const char* line) {                   // "<when, ms> <CDS value>"
+        long long when; int at = 0;
+        if (sscanf(line, "%lld %n", &when, &at) != 1 || !at) return;
+        const int n = cdsNumber(line + at, "RPMSpeed");
+        if (n >= 0 && n <= 16000) { rpm = n; rpmCame = when; }
+    }
+    void gearRead(const char* line, long long now) {
+        const int n = cdsNumber(line, "gear");
+        if (gearOf(n)) gearCame = now;
+        else if (n < 0 || (gearOf(gear) && now - gearCame < kGearKeptMs)) return;
+        gear = n;
+    }
+    void guidance(const char* line) { const int n = cdsNumber(line, "guidanceStatus"); if (n >= 0) bmwGuides = n; }
+    // no engine keeps one speed for a minute: whoever sends it is gone
+    int rpmAt(long long now) const { return rpm < 0 || now - rpmCame > kRpmKeptMs ? 0 : rpm; }
+    bool turning(long long now) const { return rpmAt(now) > 0; }
+    // the gauge may show: an engine speed has come and BMW's navigation is known to be idle; in every gear, also on the road
+    bool ready() const { return rpm >= 0 && bmwGuides == 0; }
+};
 
 struct Picture {
     std::string top, number, unit;

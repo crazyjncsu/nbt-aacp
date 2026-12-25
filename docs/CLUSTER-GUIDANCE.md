@@ -136,16 +136,22 @@ for 20 s. It shows with the engine running, in Park and while driving, with the 
   zone, nine shift lights (six amber ones over the last 500 rpm before the red line, three red ones at it) and the gear.
   While the phone guides, its arrow stands small above the gauge; the street, the distance and the bar stay where they
   are. The lane row, the phone map's speed limit and its alert have no room there and are left out.
+  One part of `nbt_cluster` (`Screen`) draws all of it, and the guidance's own code is not reached: no full size arrow.
+  A picture is made in the hidden buffer and swapped in when it is complete, a route's end or a new turn included.
 - **Plain layout** (`m_gauge.hpp`): the engine speed as a rising band with a mark at the red line, the speed in digits
   above it, the gear beside it, only while nothing guides.
 - BMW's navigation comes first (`navigation.guidanceStatus` is not 0, or it draws): not one more message is sent, not even
   a clear. It draws its arrow in the same area.
-- It needs `navigation.guidanceStatus` 0 and an engine speed not older than 3 s. `driving.gear`: 1 N, 2 R, 3 P, 5 to 12 the
+- It needs `navigation.guidanceStatus` 0 and an engine speed. The car says a value only when it changes, so each is kept
+  until the next one; a missing or half written file changes nothing. With the engine off the colour layout stays and
+  shows 0, and after 30 s nothing more is sent; the plain one goes. `driving.gear`: 1 N, 2 R, 3 P, 5 to 12 the
   gears 1 to 8 (seen on a G30, **not yet confirmed on an F10**). For another number no gear is shown and the log names it.
 - iDrive's "HUD navigation" must be on. The log `/fs/ram3/nbt-cluster.log` says `[gauge] on` or `[gauge] off` at the
   start, then each show and hide.
-- Seen in a car (F10 535i 2015, colour HUD): only the version before this picture. How much of x 24..144, y 0..120 that
-  car's HUD shows is not known yet.
+- Seen in a car (F10 535i 2015, colour HUD, 2026-12-25): gauge, arrow, street, distance and bar together on the road. That
+  HUD cuts at y 115 or 116, so everything ends at y 112 now. That version also showed a full size arrow for 1.3 s when the
+  engine speed stayed the same for 3 s, went dark for about a second where a route began or ended, and showed a picture
+  while it was made. `Screen` and the kept values are for these; **they were not tried in a car yet**.
 - `cluster-off` stops it too; "Navigation arrows in cluster / HUD" does not.
 
 ## Reporting a problem
@@ -167,7 +173,7 @@ among them where they stay (`cluster_arrows.hpp`: the flag). A refactoring is ch
 | 6WA (plain layout) | Buffers 0x09 / 0x0A (227 x 161) swapped with fkt 20E: BMW's pictures where BMW puts them (x -1..225, y 0..160), its lane row at y 128..160; lines and circles as filled polygons | Street 0x02 (18 capitals, Latin-1), distance 0x03, unit 0x04 | Bar 0x16 from 320 m; 0x05..0x30 but those switched off at each show; palette: 0x04 white, 0x0A black, 0x0B red, 0x02 very light, 0x03 dark grey, 0x08 grey, 0x0C and up nothing |
 | 6WA with `hud-6wa-05` | Buffers 0x05 / 0x06 swapped with fkt 20E: the plain layout's picture scaled (0.63 about 86,72 onto 60,51) | Street 0x02, distance 0x03, unit 0x04 | Area 0x01; no bar; the sign and alert at the HUD's 18,49 and 102,49 |
 | 6WA HUD, the M gauge, plain layout (`m_gauge.hpp`) | Buffers 0x07 / 0x08 swapped with fkt 20E, x 33..87, y 29..73 seen | Top line 0x0C, gear 0x10, "GEAR" 0x0D, Latin-1 | Area 0x01; five pictures a second at most, only what changed |
-| 6WA HUD, the M gauge, colour layout (`m_dial.hpp`) | 0x04 / 0x05, x 24..144: the gauge y 69..120, the phone's arrow y 3..65 | The guidance's | A change is drawn over the shown buffer; every 5 s the whole picture anew into the hidden one, five shapes a turn, then fkt 20E. Colours: 0x02 amber, 0x04 white, 0x05 red, 0x09 black, 0x0D grey |
+| 6WA HUD, the M gauge, colour layout (`m_dial.hpp`) | 0x04 / 0x05, x 24..144: the gauge y 61..112, the phone's arrow y 3..57 | The guidance's | A change is drawn over the shown buffer; a new arrow, and every 10 s all of it, goes into the hidden one, some shapes a turn, then fkt 20E. Colours: 0x02 amber, 0x04 white, 0x05 red, 0x09 black, 0x0D grey |
 | 6WA, other areas: some F10, F11, F15 (found by area 0x15's size, or `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only: BMW's far view or near view's icon; its guiding arrow in 0x08 / 0x09, its lane row in 0x0A / 0x0B | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13: BMW's, full before 320 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |
 
 The F15 / F11 row is from two owners' reports and one owner's test of #10, not from a release.

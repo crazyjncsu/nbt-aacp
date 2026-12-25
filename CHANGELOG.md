@@ -9,7 +9,8 @@ Settings > About shows it for each slot.
 - 6WA with a head-up display: Sport HUD's M gauge (engine speed, shift lights, red line, gear), drawn by `nbt_cluster`
   itself, so it and the guidance no longer disturb each other. In every gear, also while driving. On the colour HUD it
   stays during the phone's guidance, with the arrow small above it. Off unless the package has the file `m-gauge`
-  ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md#the-m-gauge)): host, this picture not tried in a car.
+  ([docs/CLUSTER-GUIDANCE.md](docs/CLUSTER-GUIDANCE.md#the-m-gauge)): car (F10 535i,
+  2026-12-25) with faults; one drawing part for all of it, no blanks and no full size arrow since: host.
 - Wireless CarPlay on an NBT with software of 2012 (NBT_C12341I): its Bluetooth refuses the empty field the iPhone's
   service was registered with (`ERROR_INVALID_PARAM`); the car's own iAP UUID goes in there then (found by alexwafer,
   discussion 238). Newer software as before: car (alexwafer's, 2026-12-24).
