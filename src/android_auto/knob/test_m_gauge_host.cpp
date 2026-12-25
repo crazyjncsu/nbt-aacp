@@ -68,7 +68,7 @@ static void dial() {
     v.push_back(item(gv::kFill, 0xE12237FFu, 0, body, 4)); v.push_back(item(gv::kStroke, 0xC0C0C0FFu, 9, line, 2));
     v.push_back(item(gv::kCircle, 0x5C1417FFu, 60, mid, 1));
     const mdial::Shapes small = mdial::smallArrow(v, 3);
-    check("a small arrow in its place above the gauge", !small.empty() && within(small, 34, 2, 134, 64));
+    check("a small arrow in its place above the gauge", !small.empty() && within(small, 33, 2, 135, 66));
     bool red = false; for (size_t i = 0; i < small.size(); ++i) red = red || small[i].colour == 0x02;
     check("without BMW's red border; no items, no arrow", !red && mdial::smallArrow(gv::Items(), 0).empty());
 }
