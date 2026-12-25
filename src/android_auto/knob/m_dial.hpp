@@ -38,7 +38,7 @@ inline Polygon box(int x0, int y0, int x1, int y1) {
 // so a piece drawn over another covers it exactly.
 const int kTop = 76, kSlope = 16, kBend = 3, kBendEnd = 55, kFlat = 88, kSteps = kSlope + kBend + kFlat;
 inline Pt upper(int i) {
-    static const int b[kBend][2] = { { -14, 6 }, { -10, 3 }, { -5, 1 } };
+    static const int b[kBend][2] = { { -14, 6 }, { -10, 3 }, { -4, 1 } };
     if (i < kSlope) return pt(kBendEnd - 14 - (kSlope - i), kTop + 6 + (kSlope - i));
     if (i < kSlope + kBend) return pt(kBendEnd + b[i - kSlope][0], kTop + b[i - kSlope][1]);
     return pt(kBendEnd + i - kSlope - kBend, kTop);
@@ -132,15 +132,15 @@ inline std::vector<Polygon> letter(char c) {
     }
     return out;
 }
-// the scale's numbers, 8 x 7
+// the scale's numbers, 4 x 5 with strokes of 1, the least these digits can have: the gear is the number to see first
 inline std::vector<Polygon> digit(int n) {
     std::vector<Polygon> out;
     switch (n) {
-        case 0: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(6,1, 8,1, 8,7, 2,7, 2,6, 6,6); break;
-        case 2: M_OUT(0,0, 8,0, 8,4, 2,4, 2,6, 8,6, 8,7, 0,7, 0,3, 6,3, 6,1, 0,1); break;
-        case 4: M_OUT(3,0, 5,0, 5,1, 2,4, 5,4, 5,5, 0,5, 0,4); M_OUT(5,0, 7,0, 7,4, 8,4, 8,5, 7,5, 7,7, 5,7); break;
-        case 6: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(2,3, 8,3, 8,7, 2,7, 2,6, 6,6, 6,4, 2,4); break;
-        case 8: M_OUT(0,0, 8,0, 8,1, 2,1, 2,7, 0,7); M_OUT(6,1, 8,1, 8,7, 2,7, 2,6, 6,6); M_OUT(2,3, 6,3, 6,4, 2,4); break;
+        case 0: M_OUT(0,0, 4,0, 4,1, 1,1, 1,5, 0,5); M_OUT(3,1, 4,1, 4,5, 1,5, 1,4, 3,4); break;
+        case 2: M_OUT(0,0, 4,0, 4,3, 1,3, 1,4, 4,4, 4,5, 0,5, 0,2, 3,2, 3,1, 0,1); break;
+        case 4: M_OUT(0,0, 1,0, 1,2, 3,2, 3,0, 4,0, 4,5, 3,5, 3,3, 0,3); break;
+        case 6: M_OUT(0,0, 4,0, 4,1, 1,1, 1,5, 0,5); M_OUT(1,2, 4,2, 4,5, 1,5, 1,4, 3,4, 3,3, 1,3); break;
+        case 8: M_OUT(0,0, 4,0, 4,1, 1,1, 1,5, 0,5); M_OUT(3,1, 4,1, 4,5, 1,5, 1,4, 3,4); M_OUT(1,2, 3,2, 3,3, 1,3); break;
         default: break;
     }
     return out;
@@ -154,8 +154,9 @@ inline void write(Shapes& out, const std::vector<Polygon>& v, int left, int top)
         add(out, kWhite, p);
     }
 }
-// the gear: a letter 23 x 19, each stroke 6 wide and 4 high (3 or 4 in the middle)
-const int kGearLeft = 46, kGearTop = kTop + 24, kGearWidth = 23, kGearHeight = 19;
+// the gear: a letter 23 x 19, each stroke 6 wide and 4 high (3 or 4 in the middle). Its left edge is where the scale's bend
+// ends, its foot the area's (y 120)
+const int kGearLeft = kBendEnd - 2, kGearTop = kTop + 25, kGearWidth = 23, kGearHeight = 19;
 inline void writeGear(Shapes& out, char c) {
     static const int y[] = { 0, 2, 4, 6, 8, 10, 11, 13, 15, 17, 19 };
     std::vector<Polygon> v = letter(c);
@@ -189,10 +190,10 @@ inline Shapes whole(const View& v, const Scale& s) {
     if (v.step > 0) add(out, kWhite, piece(0, v.step));
     // a mark under every thousand on the flat part, a number under every second one, clear of the slope and the edge
     for (int n = 0; n <= s.maximum; n += 1000) {
-        const int i = step(n, s), x = lower(i).x;
-        if (i >= kSlope + kBend) { const int at = x > 142 ? 142 : x; add(out, kWhite, box(at - 1, kTop + 7, at + 1, kTop + 9)); }
-        if (n == 0) write(out, digit(0), 26, kTop + 31);
-        else if (n % 2000 == 0 && n < 10000 && i >= kSlope) write(out, digit(n / 1000), x < 58 ? 54 : x > 140 ? 136 : x - 4, kTop + 11);
+        const int i = step(n, s), x = lower(i).x > 142 ? 142 : lower(i).x;
+        if (i >= kSlope + kBend) add(out, kWhite, box(x - 1, kTop + 7, x + 1, kTop + 9));
+        if (n == 0) write(out, digit(0), 28, kTop + 32);
+        else if (n % 2000 == 0 && n < 10000 && i >= kSlope) write(out, digit(n / 1000), x < 55 ? 53 : x - 2, kTop + 11);
     }
     writeGear(out, v.gear);
     return out;
@@ -205,7 +206,7 @@ inline Shapes change(const View& a, const View& b, const Scale& s) {
     for (int i = a.lights; i < b.lights; ++i) add(out, lightColour(i), light(i, false));
     for (int i = b.lights; i < a.lights; ++i) add(out, kBlack, light(i, true));
     if (a.gear != b.gear) {
-        add(out, kBlack, box(kGearLeft - 1, kGearTop - 1, kGearLeft + kGearWidth + 1, kGearTop + kGearHeight + 1));
+        add(out, kBlack, box(kGearLeft - 1, kGearTop - 1, kGearLeft + kGearWidth + 1, kGearTop + kGearHeight));
         writeGear(out, b.gear);
     }
     return out;
