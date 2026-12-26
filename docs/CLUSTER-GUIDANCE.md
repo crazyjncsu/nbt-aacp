@@ -1,6 +1,6 @@
 # Turn-by-turn in the instrument cluster and the head-up display
 
-What the phone's navigation shows outside the main screen, per display, as of release 2026.12.14.44. The research
+What the phone's navigation shows outside the main screen, per display, as of release 2026.12.24.150. The research
 behind the 6WB is in [CLUSTER-HUDTERMINAL.md](CLUSTER-HUDTERMINAL.md) (German); the cluster's lists (calls, tracks) are
 in [CLUSTER-LISTS.md](CLUSTER-LISTS.md).
 
@@ -29,10 +29,10 @@ our own arrows was drawn then.
 
 ## Which apps send turns
 
-| Phone | Sends turns | Does not |
+| Phone | Sends turns | Read off its picture |
 |---|---|---|
-| iPhone (CarPlay) | Apple Maps, Google Maps | Waze |
-| Android (Android Auto) | Google Maps | |
+| iPhone (CarPlay) | Apple Maps, Google Maps, Yandex | Waze (below) |
+| Android (Android Auto) | Google Maps, Waze | |
 
 Waze on the iPhone (always on since 2026-12-21, an option until then): nbt_carplay gives the iPhone a second screen,
 CarPlay's instrument-cluster screen (the "AltScreen", 1280 x 200), and
@@ -74,7 +74,7 @@ ours did so until 2026-12-22, and showed another street than the cluster.
 
 ### Trying a plain 6WA's layout parked
 
-The web page's Cluster tab (System > Developer Options > Enable web interface, `nbt_remote`):
+The web page's Cluster tab (System > Developer Options > Enable web interface on port 8000, `nbt_remote`):
 
 - What the cluster shows: the phone's guidance; Demo (our scenes, 6 s each: a right turn with lanes, a left turn, two
   roundabouts with their numbers, a U-turn, straight on, speed signs, the alert, long streets with " • " and »); or
@@ -109,6 +109,33 @@ result to `/fs/ram3/nbt-cluster.log`:
 A 6WA answers the question about the 6WB's navigation area with an error (after up to 3.3 s); a 6WB answers with the
 area's size, or not at all. If the line is wrong for your car, decide it yourself.
 
+## What it finds out by itself
+
+Seen in the logs and traces of the discussions, simulated on a PC (`test_cluster_stream_host.cpp`), not car-tested yet:
+
+- Which 6WA it is, by the end of its function list (the `FktIDs answer` line in `/fs/ram3/nbt-cluster.log`; ghreyy59,
+  PR 304). The same at every start in every log so far:
+
+  | Ends in | Short name | Display | Seen on |
+  |---|---|---|---|
+  | `03 C0 A0` | Half | the right half | an F31 and one more car, both without a head-up display |
+  | `01 C0 A0` | Half + HUD | the right half, and a head-up display | F30, F31, F34, F36, F82. A 6WB's list ends the same; area 0x17 tells it apart |
+  | `00 C0 70` | Wide | all the way across | F10, F11, F15, F25: the colour layout |
+
+- A cluster that answers nothing at the start is asked again, up to nine times (287).
+- A 6WA whose list is not known and that refuses area 0x15 with an ErrorAck is asked again while a phone is connected (102). One that refuses the
+  plain layout's own fields gets the colour layout (102, 287): no plain 6WA refused them in any log.
+- A 6WB in a car whose head unit is coded for a 6WA (a retrofit; HU_NBT 3000 `KOMBI_AUFLOESUNG` not active) shows only a 6WA's
+  areas, in BMW's own navigation too (156, 301). The plug-in reads that value and the arrow goes into 0x05 / 0x06 at its full
+  size, as with `cluster-6wa`. Coding it to active gives BMW's 6WB layout and ours.
+- A plain 6WA with a head-up display: the cluster tells the navigation the size of the drawing area (52/00 fkt CFF), 184 x
+  94 on the HUD, 226 x 160 in the cluster. The picture follows it, and is drawn again when the guidance moves (268).
+  The HUD's size is then `0.66,58,45`, which fits on an F34, an F82 and two F32s (69, 70, 240, 45).
+  `hud-6wa-05` still forces the HUD's size and place.
+- A plain 6WA gets "route guidance active" without the file `guidance-active`; `guidance-active-off` keeps it away.
+- The cluster's MOST address is the one that answers (`0101` in most cars, `0102` in T3GGS' F26 and GeorJon4's F25).
+- `cluster-f15-hud-off` keeps a 6WA on the plain layout, whatever its list and answers say; `cluster-f15-hud` wins over it.
+
 ## Options
 
 Files in `/var/opt/hmi/data/rw/NbtAndroidAutoRT/`, read at the start of the service. Create one over SSH with `touch`,
@@ -120,9 +147,11 @@ remove it with `rm`, then restart the head unit.
 | `cluster-6wb` | The cluster is a 6WB, don't ask |
 | `cluster-off` | No turn-by-turn in the cluster or the HUD (the cluster's call and track lists stay) |
 | `hud-6wa-05` | A 6WA whose HUD shows the cluster's own arrow (an F34 and an F25 X3, discussions [67](https://github.com/valinet/nbt-aacp/discussions/67) / [69](https://github.com/valinet/nbt-aacp/discussions/69)), for iDrive's HUD navigation kept on: the 6WA's picture (BMW's arrow and symbol, our flag and ring, the lane row) is drawn into 0x05 / 0x06 at the HUD's size, as BMW does there with HUD navigation on (the F34's trace: BMW's straight arrow x 43..75, y 23..68 there). A line `S,CX,CY` in the file (scale, where the picture's point 86,72 goes) places it; empty means `0.63,60,51`, which puts BMW's arrow at x 44..78. With HUD navigation off the cluster then shows the small picture. BMW's shapes there since 2026-12-21, not car-tested (our own arrows until then) |
-| `guidance-active` | A 6WA (with or without a HUD) that shows nothing of ours while BMW's navigation is off: at each show the plug-in sends the cluster BMW's "route guidance active" (NavStd 52/00 fkt 276, Status 01), at each hide 00, as BMW's navigation does at a route's start and end. BainHAMMER's F34 6WA + HUD (discussion [69](https://github.com/valinet/nbt-aacp/discussions/69)): 01 opened the HUD's guidance (iDrive's HUD navigation on) or the cluster's (off), parked; not driven yet. Read at each show, empty file |
+| `guidance-active` | Only for a 6WA with the other areas: a plain 6WA gets this signal without the file. A 6WA (with or without a HUD) that shows nothing of ours while BMW's navigation is off: at each show the plug-in sends the cluster BMW's "route guidance active" (NavStd 52/00 fkt 276, Status 01), at each hide 00, as BMW's navigation does at a route's start and end. BainHAMMER's F34 6WA + HUD (discussion [69](https://github.com/valinet/nbt-aacp/discussions/69)): 01 opened the HUD's guidance (iDrive's HUD navigation on) or the cluster's (off), parked; not driven yet. Read at each show, empty file |
+| `guidance-active-off` | A plain 6WA never gets that signal |
 | `m-gauge` | The M gauge in a 6WA's head-up display (below). One line `6000 5000`: full scale and red line in rpm; empty: these values |
 | `cluster-f15-hud` | The layout of a 6WA whose BMW navigation uses other areas, without asking the cluster (it is taken by itself when the cluster answers 286 x 150 for area 0x15) |
+| `cluster-f15-hud-off` | A 6WA stays on the plain layout, whatever its function list and answers say (`cluster-f15-hud` wins over it) |
 | `hud.on` | 6WB with a head-up display: without the file the guidance goes to the cluster and the HUD once the HUD's terminal answers (asked at the start, 3 s and 10 s later). One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
 
 ## The M gauge
@@ -132,7 +161,8 @@ stick turns it on without SSH. The picture is M View from [Sport HUD](https://gi
 run Sport HUD next to it: `nbt_cluster` takes another program's drawing for BMW's navigation and stops its own guidance
 for 20 s. It shows with the engine running, in Park and while driving, with the gear the car reports.
 
-- **Colour head-up display** (`m_dial.hpp`; the cluster says so by itself): the curved engine speed scale with its red
+- **Colour head-up display** (`m_dial.hpp`; the cluster says so by itself, some only a while after the start: asked again
+  while the engine runs, and the gauge changes over): the curved engine speed scale with its red
   zone, nine shift lights (six amber ones over the last 500 rpm before the red line, three red ones at it) and the gear.
   While the phone guides, its arrow stands small above the gauge; the street, the distance and the bar stay where they
   are. The lane row, the phone map's speed limit and its alert have no room there and are left out.
@@ -171,7 +201,7 @@ among them where they stay (`cluster_arrows.hpp`: the flag). A refactoring is ch
 | 6WB | BMW's direction arrow in plane 0x1F, the small symbol in 0x1D, near views in 0x1F / 0x21 | Street 0x1A, distance 0x1B, unit 0x1C | Area 0x17, bar 0x35 (fkt 227, 255 = full), lanes 0x23, road sign 0x18 / 0x19; tx 0 after the start-up questions, as the HUD's (on tx 4 an F10's cluster ran behind its HUD) |
 | 6WB HUD (found by its answer, or `hud.on`) | The HUD terminal 82/02 (instance 02) with the cluster's instance numbers: BMW's HUD views (3201, 3401, 3204, 3206) at the HUD's own size, drawn while the plane is hidden, as the HUD shows each polygon as it comes (PCichowczyc, discussion 47) | As the 6WB, the same street (a road's number in front of it, as the HUD gets no road sign); BMW's guiding step (C07 0x17 0x17 2 / 3) with the frames, never 1 (BMW's before 700 m: the unit then sits under the small arrow) | Everything on tx 0 (on tx 4 the answers came in batches up to 3.3 s late; PCichowczyc, discussion 47); road sign areas 0x18 / 0x19 hidden at each show and shown only with bitmaps 1, as they hold the iDrive navigation's last street and arrow, a "ghost arrow" (PCichowczyc); the phone map's speed limit on the plane left of the arrow (`decoder.speedlimit`, below) (superfun2k26's mirror; the owner's F10, 2026-12-14) |
 | 6WA (plain layout) | Buffers 0x09 / 0x0A (227 x 161) swapped with fkt 20E: BMW's pictures where BMW puts them (x -1..225, y 0..160), its lane row at y 128..160; lines and circles as filled polygons | Street 0x02 (18 capitals, Latin-1), distance 0x03, unit 0x04 | Bar 0x16 from 320 m; 0x05..0x30 but those switched off at each show; palette: 0x04 white, 0x0A black, 0x0B red, 0x02 very light, 0x03 dark grey, 0x08 grey, 0x0C and up nothing |
-| 6WA with `hud-6wa-05` | Buffers 0x05 / 0x06 swapped with fkt 20E: the plain layout's picture scaled (0.63 about 86,72 onto 60,51) | Street 0x02, distance 0x03, unit 0x04 | Area 0x01; no bar; the sign and alert at the HUD's 18,49 and 102,49 |
+| 6WA with `hud-6wa-05` | Buffers 0x05 / 0x06 swapped with fkt 20E: the plain layout's picture scaled (0.63 about 86,72 onto 60,51) | Street 0x02, distance 0x03, unit 0x04 | Area 0x01; bar 0x16 from 320 m; the sign and alert at the HUD's 18,49 and 102,49 |
 | 6WA HUD, the M gauge, plain layout (`m_gauge.hpp`) | Buffers 0x07 / 0x08 swapped with fkt 20E, x 33..87, y 29..73 seen | Top line 0x0C, gear 0x10, "GEAR" 0x0D, Latin-1 | Area 0x01; five pictures a second at most, only what changed |
 | 6WA HUD, the M gauge, colour layout (`m_dial.hpp`) | 0x04 / 0x05, x 24..144: the gauge y 61..112, the phone's arrow y 3..57 | The guidance's | A change is drawn over the shown buffer; a new arrow, and every 10 s all of it, goes into the hidden one, some shapes a turn, then fkt 20E. Colours: 0x02 amber, 0x04 white, 0x05 red, 0x09 black, 0x0D grey |
 | 6WA, other areas: some F10, F11, F15 (found by area 0x15's size, or `cluster-f15-hud`) | Buffers 0x04 / 0x05, filled polygons only: BMW's far view or near view's icon; its guiding arrow in 0x08 / 0x09, its lane row in 0x0A / 0x0B | Street 0x0C (22 characters) in UTF-16; distance 0x10, unit 0x0D in UTF-16 and Latin-1 | Bar 0x13: BMW's, full before 320 m; distance, unit and bar only while 0x09 0x0A 0x0B 0x0F 0x11 0x13 0x14 are visible (#10; discussions 55 and 56) |
