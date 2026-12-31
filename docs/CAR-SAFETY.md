@@ -24,7 +24,7 @@ All of them name fixed files or folders in our places, except the four that work
 | native_service | its runtime files and FIFOs (relative names, its folder is `/fs/ram3/nbt-aa-native`), `/fs/ram3/nbt-aa-*` state files; **logs over their limit (`log_limit`: once half of `/fs/ram3` is used, 6 MB in its folder and 2 MB for `/fs/ram3/nbt-*.log`; 10 MB in the persistent `logs`): the biggest is shortened; only files with `.log` in the name** |
 | plugin (in HmiMain3D) | settings files (fixed names) on a tick or "Reset values", and nbt_wifi's `wifi.ap` when wireless or the head unit's own Wi-Fi is switched off; the slot file and a slot's mark; `/fs/ram3/nbt-aa-*` request and state files |
 | nbt_wifi (local wireless mode) | its socket `/fs/ram3/nbt-aa-native/wifi.sock` (a stale one at its start); writes `wifi.psk` (a made passphrase) and `wifi.ap` (its network, when it changed) in the package folder through `.tmp` + rename |
-| nbt_knob, nbt_decoder, nbt_carplay, oneplus_native, decode_runner, nbt_reset | `/fs/ram3/nbt-*` files by name; nbt_knob also `panel-at-start`, `decoder.panelsize`, `decoder.panelpage2`, `decoder.altoverlay` in the package folder (the cluster's overlay menu); nbt_reset the running slot's mark |
+| nbt_knob, nbt_decoder, nbt_carplay, oneplus_native, decode_runner, nbt_reset | `/fs/ram3/nbt-*` files by name; nbt_knob also `panel-at-start`, `decoder.panelsize`, `decoder.panelpage2`, `decoder.altoverlay` in the package folder (the cluster's overlay menu); oneplus_native also `aa-chacha20-phones` there through `.tmp` + rename (16 lines at most, only when what it knows about a phone changes); nbt_reset the running slot's mark |
 | accessory_window `--selftest` | its own fixture folder in `/tmp` (only that test mode) |
 
 The installer itself refuses, before sending, any command that changes files outside our places, has `.` or `..`
@@ -48,8 +48,9 @@ and prints the others.
 
 Never: natp, io-nme, HmiMain3D, WalServer or any other stock process (docs/DEVELOPMENT.md, safety rules).
 
-**nbt_btlink** (the same mode) registers two services with the car's Bluetooth stack (memory only, taken back when it
-ends; the car's own registrations are not touched) and opens links to phones ticked for wireless only. It never closes the
+**nbt_btlink** (the same mode, only while a phone is ticked for wireless) registers two services with the car's Bluetooth
+stack (memory only, taken back when it ends; the car's own registrations are not touched, and the iPhone's service is
+registered only when wireless starts, so a car coded for its own comes first) and opens links to phones ticked for wireless only. It never closes the
 stack (`BSS_GAP_Close`).
 
 **nbt_iapgate** (local wireless mode, docs/WIRELESS-LOCAL-WIFI.md) stops no process but **refuses stock processes the

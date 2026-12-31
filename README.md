@@ -36,8 +36,8 @@ Plug the phone in, or leave it in your pocket. Nothing is added to the dashboard
 <td valign="top"><img src="docs/images/icons/sound.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>The car's own sound</b><br>Music, navigation voice and CarPlay calls through the car's speakers and microphone, with the steering wheel's buttons.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Turn arrow, distance, street and lanes, on the 6WB and the 6WA.</td>
-<td valign="top"><img src="docs/images/icons/hud.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Head-up display</b><br>The same in the HUD, on a 6WB by itself and on most 6WA cars. <a href="docs/CLUSTER-GUIDANCE.md">What each one shows</a></td>
+<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Turn arrow, distance, street and lanes, on the 6WA-extended, the 6WA-full and the 6WB. <a href="#clusters">Which one do I have?</a></td>
+<td valign="top"><img src="docs/images/icons/hud.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Head-up display</b><br>The same in the HUD, on most 6WA cars and on a 6WB by itself. <a href="docs/CLUSTER-GUIDANCE.md">What each one shows</a></td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for reversing</b><br>Steps aside for the camera and the parking view, and comes back after.</td>
@@ -83,35 +83,86 @@ Turn arrows come from **Apple Maps, Google Maps, Waze and Yandex** on CarPlay, a
 | **2015** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | | K15072A, L15181A, L15184A, L15325B, M15392A |
 | **2014** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | One X5 F15 has no music so far | G14024I, H14163B, H14174A, H14202A, I14275A, I14375A, I14472A, L14275A, L14472A |
 | **2013** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | No music at first? [One setting](#troubleshooting) | B13185A, B13222A, B13322A |
-| **2012** | ![partly](https://img.shields.io/badge/partly-d29922?style=flat-square) | Picture, calls, Siri and navigation voice work. **No music**, and the controller needs a [change by hand](#troubleshooting) | A12201I, C12341I, D12505I |
+| **2012** | ![update it](https://img.shields.io/badge/update%20it-d29922?style=flat-square) | **No music** until the NBT gets newer BMW software: [which one, and how](#nbt-2012) | A12201I, C12341I, D12473I, D12505I |
 | Alpine units | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Two owners so far | ALB095, ALB1166, N135675 |
 | Another iDrive | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | CIC (iDrive 3), NBT Evo (iDrive 5 and 6), EntryNav and everything newer | |
 
 **Seen working in:** F01, F02, F06, F07, F10, F11, F13, F15, F16, F18, F20, F22, F25, F26, F30, F31, F32, F33, F34, F35, F36,
 F45, F80, F82, F85, the i3 (I01) and the MINI F56. Yours isn't in the list? With the original NBT it most likely works too.
 
-**Australian and Hong Kong cars** show the picture only in Park, unless you tick System → Developer Options → **Bypass AU/HK app speed-lock** and restart ([discussion 320](../../discussions/320)).
+**Australian and Hong Kong cars** black out apps outside Park. The plug-in has itself left out of that, there is nothing to set ([discussion 320](../../discussions/320)).
 
 [![All 133 owner reports](https://img.shields.io/badge/All%20133%20owner%20reports-0a84ff?style=for-the-badge)](docs/COMPATIBILITY.md)
 [![Add yours](https://img.shields.io/badge/Add%20yours-2ea44f?style=for-the-badge)](../../discussions/new?category=compatibility-reports)
+
+<a name="nbt-2012"></a>
+### Your NBT software is from 2012? Update it first
+
+That's `NBT_A12…`, `NBT_C12…` and `NBT_D12…`. Picture, calls, Siri and the navigation voice work on it, **music doesn't**, and no setting
+changes that. The source the plug-in plays music through only came with BMW's software of 2013.
+
+Your NBT itself is fine. BMW has newer software for the same unit, and [cars built in 2012 that run it](docs/COMPATIBILITY.md#nbt-software-of-2012)
+play music like any other.
+
+| Your car | Update to |
+|---|---|
+| 5, 6 and 7 Series (F01, F02, F06, F07, F10, F11, F12, F13, F18) | **NBT_O16255A** |
+| 1 and 3 Series (F20, F21, F30, F31, F35) | **NBT_L15184A** |
+
+These are the newest BMW lists for them. Music starts with `NBT_B13185A` from 2013, but if you update anyway, take the newest.
+
+- **Who does it:** a BMW dealer, or a coder who flashes head units with E-Sys. It takes about two hours.
+- **It's a real flash, not a USB update.** The car needs a strong power supply the whole time. If it breaks off halfway, the NBT can be dead. Don't
+  make it the first thing you ever flash.
+- **Afterwards** plan on SSH access, coding and the plug-in again. Nobody has told us yet what stays, so ask about your map code too.
+
+<a name="clusters"></a>
+### Which cluster do I have?
+
+The same model can have different ones, so go by the picture, not by the car. These are the names we use everywhere here:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/cluster-type-basic.jpg" width="100%" alt="Basic cluster of a BMW: a small screen low between the dials"></td>
+<td width="50%"><img src="docs/images/cluster-type-6wa-extended.jpg" width="100%" alt="6WA-extended: the screen is in the right half, under the rev counter, with a turn arrow and 200 m"></td>
+</tr>
+<tr>
+<td valign="top"><b>Basic</b><br>A small screen low between the dials. In a MINI it sits <a href="docs/images/cluster-type-basic-mini.jpg">in the speedometer</a>. No turn arrows from the phone yet.</td>
+<td valign="top"><b>6WA-extended</b><br>The screen is in the right half, under the rev counter. Seen in the F30, F31, F32, F33, F34, F36 and F82.</td>
+</tr>
+<tr>
+<td><img src="docs/images/cluster-type-6wa-full.jpg" width="100%" alt="6WA-full: the screen goes all the way across under both dials, with a turn arrow in the middle"></td>
+<td><img src="docs/images/cluster-type-6wb.jpg" width="100%" alt="6WB: the whole cluster is one screen, with the turn arrow between the dials"></td>
+</tr>
+<tr>
+<td valign="top"><b>6WA-full</b><br>The screen goes all the way across, under both dials. Seen in the F10, F11, F15 and F25.</td>
+<td valign="top"><b>6WB</b><br>The whole cluster is one screen, the dials and needles too. Seen in the F02, F07, F10 and F11.</td>
+</tr>
+</table>
+
+6WA and 6WB are BMW's option codes. A head-up display is extra and doesn't change the name. Still not sure?
+[What the log says](docs/CLUSTER-GUIDANCE.md#what-it-finds-out-by-itself).
+
+<sub>Photos: [stanislavnastasiu-dev](https://github.com/stanislavnastasiu-dev) (basic), [kaiserdj](https://github.com/kaiserdj) (basic, MINI), [logisk](https://github.com/logisk) (6WA-extended), [tofandao-stack](https://github.com/tofandao-stack) (6WA-full), [BH5HDJ](https://github.com/BH5HDJ) (6WB).</sub>
 
 <a name="wi-fi-adapters"></a>
 ## <img src="docs/images/icons/wifi.svg" width="28" align="top" alt=""> Wi-Fi adapters
 
 Only for wireless. With a cable, skip this.
 
-### Buy one of these six
+### Buy one of these seven
 
 | Works? | Adapter | USB ID | |
 |:---:|---|:---:|---|
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T3U** | `2357:012d` | Fast |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T3U Nano** | `2357:012e` | Fast and tiny |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **Mercusys MA30N** | `2c4e:010a` | Fast and tiny |
+| ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **No-name sticks with an RTL8812BU** | `0bda:b812` | Fast, check the USB ID: they come with other chips too |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Nano** | `2357:011e` | Slower but enough, tiny, the one most people here use |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U v3** | `2357:011f` | The same chip as the T2U Nano |
 | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | **TP-Link Archer T2U Plus** | `2357:0120` | The same chip as the T2U Nano, with an antenna |
 
-All six do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
+All seven do CarPlay and Android Auto. Plug it into the car's USB port and leave it there. No driver to install.
 
 ### Don't buy these
 
@@ -124,7 +175,7 @@ All six do CarPlay and Android Auto. Plug it into the car's USB port and leave i
 
 > [!TIP]
 > **Not sure which one you have?** Makers change the chip without changing the name. Plug it into a Windows PC: Device Manager →
-> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the six IDs, for example `USB\VID_2357&PID_012D`.
+> the adapter → Properties → Details → **Hardware Ids**. It has to show one of the seven IDs, for example `USB\VID_2357&PID_012D`.
 
 **No adapter at all?** Then the NBT's own Wi-Fi is used. It needs the car's Wi-Fi antenna, which many cars don't have, and is
 slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.md](docs/WIRELESS.md)**.
@@ -136,6 +187,11 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 > Experimental software that modifies the vehicle's head unit. It may cause an inoperable head unit, unexpected
 > restarts, or loss of camera, parking assistance and other functions. Read the
 > [disclaimer](#disclaimer-and-limitation-of-liability) and the [known limitations](#known-limitations) first.
+
+> [!NOTE]
+> **Your antivirus may call the Windows installer a trojan and delete it.** We take it for a false alarm: older releases that used to
+> be fine are hit now too. Leave your antivirus on and use the [Python version](installer/README.md#without-the-app-windows-macos-linux),
+> the same installer as plain text. [What we know, and how to check your download](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan).
 
 **Pick your way.** Both end up the same. The newest builds are marked **Pre-release** on the
 [Releases](../../releases) page: more fixes, tried in fewer cars.
@@ -152,9 +208,11 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 - **The original NBT**: [check yours](#compatibility).
 - **A Windows PC** for the installer. On a Mac or Linux use the
   [Python version](installer/README.md#without-the-app-windows-macos-linux).
-- **REMOTE_HMI and TERMINAL_UI active in the HU_NBT coding**, with E-Sys or any other coding tool. Not coded? Tick **Install with
-  SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
-- **A good, short USB data cable** for the phone, or [one of the six adapters](#wi-fi-adapters).
+- **REMOTE_HMI active in the HU_NBT coding**, with E-Sys or any other coding tool. Many cars have it already. Not coded? Tick
+  **Install with SRM (without REMOTE_HMI coding)** in the installer instead ([new too](docs/SRM.md)).
+- **Leave TERMINAL_UI as it is.** It isn't needed, and switching it on turned the iDrive screen black in several cars until the old
+  coding was put back.
+- **A good, short USB data cable** for the phone, or [one of the seven adapters](#wi-fi-adapters).
 - **For the USB stick way:** a stick you can erase (FAT32).
 - **For the network way:** an ENET cable to the OBD port, and **SSH root access** to the NBT. Unlock it once with
   FeatureInstaller and a feature code, with a USB file made by HU Tool, or through the
@@ -162,32 +220,31 @@ slower. Setting it up, and what to do when it doesn't connect: **[docs/WIRELESS.
 
 ### With a USB stick
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`) and start it.
-2. Set **Method** to **USB stick**, choose the stick, and leave **Slot** on *the one not running (default)*.
-   **Format the drive as FAT32 first** erases everything on the stick.
-3. Click **Write USB update**. The stick now holds `UPD12345.BIN`.
-4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error: that's
-   expected, the files are already on the head unit by then.
-5. **Take the stick out** and restart the head unit: hold the power button for 30 to 60 seconds.
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`), unpack it
+   and start `NBT-AndroidAuto-Installer.exe` in it. [Your antivirus says it's a trojan?](docs/TROUBLESHOOTING.md#your-antivirus-says-the-installer-is-a-trojan)
+2. Plug in the stick: the installer finds it by itself. Tick **Install with SRM** only if REMOTE_HMI isn't coded.
+3. Click **Write USB update**. If the stick isn't FAT32 the installer asks first, and formatting erases everything on it. The stick
+   now holds `UPD12345.BIN`.
+4. In the car, plug it in and open <kbd>MENU</kbd> → **Settings** → **Software update**. iDrive then reports an error, such as
+   "Operation currently not available": that's expected, the files are already on the head unit by then. If
+   nothing is installed after the restart, do it the other way round: open that page first, then plug the stick in.
+5. **Take the stick out and restart the head unit.** Lock the car, keep the key away from it and wait until the Start/Stop button
+   and the light switch are dark, 10 to 30 minutes to be sure. Then turn the ignition on. With an ENET cable it's quicker: click
+   **Reboot head unit** in the installer, that needs no SSH ([all ways to restart it](docs/TROUBLESHOOTING.md#restarting-the-head-unit)).
 6. Go on with [After installing](#after-installing).
 
 ### Over the network cable (SSH)
 
-1. **Download the installer** from [Releases](../../releases/latest) (the `.exe`).
+1. **Download the installer** from [Releases](../../releases/latest) (the `-windows.zip`, up to 2026.12.29.199 the `.exe`) and unpack it.
 2. **Connect the laptop** with the ENET cable and turn the ignition on. The car's battery should be well charged: if it's
    low, don't start.
-3. **Start the installer** and fill in the window:
+3. **Start the installer** and choose **Network cable (SSH)**. After a few seconds it shows whether the car is connected and whether
+   SSH is open. Enter the NBT's root **Password**.
 
-   | Field | What to enter |
-   |---|---|
-   | **NBT IP address** | `169.254.199.99` is already there. After a restart the NBT sometimes picks another `169.254.x.x` address |
-   | **Port** | `22`, or `31` if you unlocked SSH with HU Tool |
-   | **User** and **Password** | `root` and the NBT's root password |
-   | **Slot** | Leave it on *the one not running (default)* |
+   The address and the port are found by themselves. **Advanced** has them, the user and the slot, if you ever need them.
 
-4. **Click Install / Update** and wait a few minutes, until the last line says **Done. Now restart iDrive …** If it stops with an
-   error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
-5. Click **Reboot head unit**.
+4. **Click Install / Update** and wait a few minutes, until it asks whether to restart the head unit now: **Yes**. If it stops with
+   an error, click it again: it carries on where it stopped ([all messages](docs/TROUBLESHOOTING.md#installer-messages)).
 
 ### After installing
 
@@ -216,7 +273,7 @@ the place of BMW's Online Entertainment row). It also opens by itself the first 
 |---|---|
 | <kbd>BACK</kbd>, hold | Goes back to the iDrive screen you came from |
 | <kbd>BACK</kbd>, short press | Back inside the phone |
-| <kbd>MENU</kbd> | iDrive's main menu. The phone keeps running |
+| <kbd>MENU</kbd> | iDrive's main menu (the phone keeps running), or the phone's home screen if you set it so |
 | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> | That iDrive screen, or the phone's app if you set it so |
 | <kbd>OPTION</kbd> | The option panel with **Settings** |
 | Controller: turn, tilt, push | Moves around the phone's screen |
@@ -233,7 +290,7 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 | stop an iPhone on the cable from dropping out | **Connections** → Wired → Limit supplied power for connected device |
 | get music when there is none | **Sound** → Playback method → Legacy (F6), then restart |
 | swipe on the iDrive Touch controller | **Interaction** → Use controller touchpad in CarPlay / Android Auto |
-| open the phone's apps with <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> | **Interaction** → Forward controller buttons when a session is running |
+| open the phone's apps with <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd>, or its home screen with <kbd>MENU</kbd> | **Interaction** → Forward controller buttons when a session is running |
 | switch the arrows in the cluster and the HUD on or off | **Navigation** → Show directions in cluster / HUD |
 
 [![Every setting explained](https://img.shields.io/badge/Every%20setting%20explained-5b7083?style=for-the-badge)](docs/SETTINGS.md)
@@ -245,18 +302,18 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 |---|---|
 | **The phone is plugged in or paired, but nothing starts** | Tick it in [Settings](#settings) → Connections. Wireless: [if it doesn't connect](docs/WIRELESS.md#if-it-doesnt-connect) |
 | **CarPlay keeps dropping, or the Trust prompt disappears** | Nearly always the cable: a short, good one, straight into the car's USB port. Then tick **Limit supplied power** |
-| **No music, but calls and navigation voice work** | Sound → **Playback method** → **Legacy (F6)**, then restart. Still silent? [Being worked on](../../discussions/238) |
-| **The controller does nothing in CarPlay (NBT of 2012)** | One line in `boot.sh`: [how the owners did it](https://github.com/JayJay3071/nbt-android-auto/issues/203) |
+| **No music, but calls and navigation voice work** | Is your NBT software from 2012? [Update it](#nbt-2012). From 2013: Sound → **Playback method** → **Legacy (F6)**, then restart |
+| **The controller does nothing in CarPlay (NBT of 2012)** | [Install a newer build](docs/TROUBLESHOOTING.md#the-controller-does-nothing-nbt-of-2012), it works by itself there |
 | **Nothing in Multimedia, and holding <kbd>BACK</kbd> does nothing** | It isn't running: [coding, restart, install again](docs/TROUBLESHOOTING.md#it-isnt-there-at-all) |
 | **No arrows in the cluster or the HUD** | Tick **Show directions in cluster / HUD** and start a route. Some 6WA cars [need one more file](docs/CLUSTER-GUIDANCE.md#options) |
+| **No arrows, and the 6WB is a retrofit** | It's the coding of the retrofit, not the plug-in. [Set these two values](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows) before you report it |
 
 <a name="installer-messages"></a>
 [![All problems and installer messages](https://img.shields.io/badge/All%20problems%20and%20installer%20messages-d07f00?style=for-the-badge)](docs/TROUBLESHOOTING.md)
 
 ### Known limitations
 
-- **NBT software of 2012:** no music from the phone, and the controller needs a change by hand.
-- **Australian and Hong Kong cars:** the picture shows only in Park until **Bypass AU/HK app speed-lock** (Developer Options) is ticked.
+- **NBT software of 2012:** no music from the phone. [Update it](#nbt-2012).
 - **"Wireless CarPlay" boxes don't work:** they need a USB role switch the NBT can't do.
 - **Rear-seat entertainment:** leave Playback method on Automatic. On Legacy (F6) the rear gets no sound from the phone, and one F02
   had no music in front either.
@@ -266,13 +323,16 @@ Hold <kbd>BACK</kbd> → press <kbd>OPTION</kbd> → **Settings**. The ones most
 <a name="reporting-problems"></a>
 ## <img src="docs/images/icons/report.svg" width="28" align="top" alt=""> Reporting problems
 
+**Retrofitted 6WB without arrows?** Get the retrofit coded properly first: [two values, one in the head unit and one in the
+cluster](docs/TROUBLESHOOTING.md#retrofitted-6wb-no-arrows). Until then the big arrows can't show, whatever the plug-in sends.
+
 1. Click **Save diagnostic logs** in the installer, best before you switch the car off. After the head unit restarted by itself
    this matters most: the zip then also has what it kept of the restart.
 2. Attach the zip to a [bug report](../../discussions/new?category=bug-reports). The form asks for the car, the NBT version and
    the phone.
 
 Installed with a USB stick, without SSH? Tick System → Developer Options → **Enable SSH and SFTP on port 8000** in the car, then
-use port `8000`, user `admin` and password `admin` in the installer (not tried in a car yet).
+choose **Network cable (SSH)** in the installer, user `admin` (under **Advanced**) and password `admin` (not tried in a car yet).
 
 <a name="documentation"></a>
 ## <img src="docs/images/icons/docs.svg" width="28" align="top" alt=""> Documentation
@@ -343,7 +403,7 @@ taken from the commit history and the discussions, and the achievements, which a
 <li><b>Sound</b>: the music source in the Multimedia menu, a limiter, no crackling between songs, lost wireless packets asked for again</li>
 <li><b>Wireless</b>: CarPlay over a USB stick or the car's own Wi-Fi module</li>
 <li><b>GPS</b>: the car's position for CarPlay, and dead reckoning where there is no signal</li>
-<li><b>Cluster</b>: calls, favourites and the track behind the wheel, the full 6WA layout, Waze's speed sign</li>
+<li><b>Cluster</b>: calls, favourites and the track behind the wheel, the 6WA-full layout, Waze's speed sign</li>
 <li><b>iDrive</b>: the settings menus, the trip computer and volume overlays, the way back after the parking view</li>
 <li><b>Browser</b>: iDrive on a laptop, with the cluster and a route simulation</li>
 <li><b>Safety</b>: two slots, a stick that switches it all off, an installer that checks every command, an install without coding</li>
@@ -444,6 +504,24 @@ taken from the commit history and the discussions, and the achievements, which a
 🌈 <b>In full colour</b><br><i>orange was getting old</i><br><br>
 🚀 <b>Warp speed</b><br><i>twice the antennas, twice the fun</i></td>
 </tr>
+<tr><td colspan="2"><a href="https://github.com/logisk"><img align="left" hspace="12" src="https://avatars.githubusercontent.com/u/85842185?v=4&amp;s=144" width="72" alt="logisk"></a>
+<b><a href="https://github.com/logisk">logisk</a></b>&nbsp;&nbsp;<img src="https://img.shields.io/badge/The%20cluster%20whisperer-8e5cf7?style=for-the-badge" alt="The cluster whisperer"><br><br>Asks the cluster what it is. It answers.</td></tr>
+<tr>
+<td width="56%" valign="top"><b>🔧 The real work</b>
+<ul>
+<li><b>Clusters</b>: a 6WA says by itself which one it is, where it sits and whether the guidance is on the HUD. No option files (<a href="https://github.com/valinet/nbt-aacp/pull/304">#304</a>)</li>
+<li><b>Head-up display</b>: BMW's distance bar at the right size, and on the 6WA-full a speed sign that stays clear of the arrow</li>
+<li><b>Names</b>: basic, 6WA-extended, 6WA-full and 6WB, each with a photo (<a href="https://github.com/valinet/nbt-aacp/pull/337">#337</a>)</li>
+<li><b>Start-up</b>: iDrive's main menu after switching off in CarPlay, and CarPlay that waits for the key (<a href="https://github.com/valinet/nbt-aacp/pull/113">#113</a>)</li>
+<li><b>Installer</b>: head units with SSH on another port</li>
+<li><b>Guides</b>: wireless, and the two codings a retrofitted 6WB needs</li>
+</ul></td>
+<td valign="top"><b>🏅 Achievements unlocked</b><br><br>
+🪪 <b>Papers, please</b><br><i>no cluster gets in without saying what it is</i><br><br>
+🚪 <b>Port 31</b><br><i>knocked on 22, nobody home</i><br><br>
+🚧 <b>Keep left</b><br><i>the speed sign was parked in the arrow's lane</i><br><br>
+🎄 <b>Silent night</b><br><i>11 commits on Christmas Day</i></td>
+</tr>
 </table>
 
 ### 🛠️ The specialists
@@ -465,9 +543,6 @@ Their code is in the plug-in.
 <td width="33%" align="center" valign="top"><a href="https://github.com/Snaggly"><img src="https://avatars.githubusercontent.com/u/1353354?v=4&amp;s=128" width="64" alt="Snaggly"></a><br><b><a href="https://github.com/Snaggly">Snaggly</a></b><br><img src="https://img.shields.io/badge/The%20sound%20engineer-0a84ff?style=for-the-badge" alt="The sound engineer"><br><br>The second playback method, for cars where the first one stays silent.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/14">discussion 14</a></sub><br><br>🔊 <b>Plan B</b><br><i>silence was never an option</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/zikson"><img src="https://avatars.githubusercontent.com/u/4619096?v=4&amp;s=128" width="64" alt="zikson"></a><br><b><a href="https://github.com/zikson">zikson</a></b><br><img src="https://img.shields.io/badge/The%20drummer-5b7083?style=for-the-badge" alt="The drummer"><br><br>Music that no longer cuts out on a burst of sound.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/152">#152</a></sub><br><br>🥁 <b>Never skips a beat</b><br><i>and now the car does not either</i></td>
 <td width="33%" align="center" valign="top"><a href="https://github.com/RobertStaceyCodes"><img src="https://avatars.githubusercontent.com/u/181408043?v=4&amp;s=128" width="64" alt="RobertStaceyCodes"></a><br><b><a href="https://github.com/RobertStaceyCodes">RobertStaceyCodes</a></b><br><img src="https://img.shields.io/badge/The%20minimalist-2ea44f?style=for-the-badge" alt="The minimalist"><br><br>The small volume bar at the top of the picture.<br><sub><a href="https://github.com/valinet/nbt-aacp/pull/148">#148</a></sub><br><br>🤏 <b>Less is more</b><br><i>blink and you miss it</i></td>
-</tr>
-<tr>
-<td colspan="3" align="center" valign="top"><a href="https://github.com/logisk"><img src="https://avatars.githubusercontent.com/u/85842185?v=4&amp;s=128" width="64" alt="logisk"></a><br><b><a href="https://github.com/logisk">logisk</a></b><br><img src="https://img.shields.io/badge/The%20neighbour-0b7f96?style=for-the-badge" alt="The neighbour"><br><br>Came to fix one start screen (B13185A), and ended up helping the whole street. Also the wireless guide.<br><sub><a href="https://github.com/valinet/nbt-aacp/commit/98a061e3">98a061e</a> · <a href="https://github.com/valinet/nbt-aacp/commit/c2579d94">c2579d9</a> · <a href="https://github.com/valinet/nbt-aacp/pull/113">#113</a> · <a href="https://github.com/valinet/nbt-aacp/discussions/164">discussion 164</a></sub><br><br>🔧 <b>Got a minute?</b><br><i>it's never a minute</i></td>
 </tr>
 </table>
 
@@ -493,7 +568,7 @@ No commits of their own in here, but they found out how the car works, and the c
 </tr>
 <tr>
 <td width="33%" align="center" valign="top"><a href="https://github.com/alexwafer"><img src="https://avatars.githubusercontent.com/u/108192843?v=4&amp;s=128" width="64" alt="alexwafer"></a><br><b><a href="https://github.com/alexwafer">alexwafer</a></b><br><img src="https://img.shields.io/badge/The%20time%20traveller-0a84ff?style=for-the-badge" alt="The time traveller"><br><br>Wireless CarPlay on a 2012 NBT: found the one Bluetooth message the early software refuses.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/238">discussion 238</a></sub><br><br>🕰️ <b>Older than the feature</b><br><i>works anyway</i></td>
-<td width="33%" align="center" valign="top"><a href="https://github.com/bartekbilin"><img src="https://avatars.githubusercontent.com/u/364149976?v=4&amp;s=128" width="64" alt="bartekbilin"></a><br><b><a href="https://github.com/bartekbilin">bartekbilin</a></b><br><img src="https://img.shields.io/badge/The%20field%20recorder-5b7083?style=for-the-badge" alt="The field recorder"><br><br>Recordings of BMW's own head-up display messages, the pattern for the colour layout.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/40">discussion 40</a></sub><br><br>🎙️ <b>Caught on tape</b><br><i>BMW, in its own words</i></td>
+<td width="33%" align="center" valign="top"><a href="https://github.com/bartekbilin"><img src="https://avatars.githubusercontent.com/u/364149976?v=4&amp;s=128" width="64" alt="bartekbilin"></a><br><b><a href="https://github.com/bartekbilin">bartekbilin</a></b><br><img src="https://img.shields.io/badge/The%20field%20recorder-5b7083?style=for-the-badge" alt="The field recorder"><br><br>Recordings of BMW's own head-up display messages, the pattern for the 6WA-full layout.<br><sub><a href="https://github.com/valinet/nbt-aacp/discussions/40">discussion 40</a></sub><br><br>🎙️ <b>Caught on tape</b><br><i>BMW, in its own words</i></td>
 </tr>
 </table>
 

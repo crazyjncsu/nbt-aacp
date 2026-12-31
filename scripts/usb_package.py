@@ -15,10 +15,10 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-RELEASE = "2026.12.26.169-f82bc723"
+RELEASE = "2026.12.31.215-01e6d7f4"
 NAME = "NBT-AndroidAuto-Installer-%s-python" % RELEASE
 URL = "https://github.com/valinet/nbt-aacp/releases/download/v%s/%s.zip" % (RELEASE, NAME)
-SHA256 = "ff68d5d7dfd61b4f5f20d2899730f6f3ad3f634017549e9de6fd689aec1d727f"
+SHA256 = "9864bd15270d095023a8e0737b175edc0cbbbc63f1cde7b6ff3cfa9f468bc6e8"
 OURS = ("nbt_cluster", "libNbtAndroidAutoMain.so")
 GAUGE = {"source": "rt/m-gauge", "target": "/var/opt/hmi/data/rw/NbtAndroidAutoRT/m-gauge", "mode": "644"}
 

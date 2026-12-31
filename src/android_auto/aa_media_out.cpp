@@ -36,6 +36,7 @@ typedef const char* (*err_t)(int);
 const int kNoBuffer = 0x14;        // GetBuffer: no free buffer yet
 const unsigned kRate = 48000;      // the mix's rate (frames per second); a multichannel output plays kMultiRate
 const unsigned kMultiRate = 44100, kMultiChannels = 8;
+const uint32_t kMultiStereo = 0xb0100800u;   // write flags: stereo, 44.1 kHz; the library keeps them for the later writes
 const char* const kOutOpen = "/fs/ram3/nbt-aa-out-open";   // the main output is open (nbt_knob asks for f3 after it)
 const char* const kOutWant = "/fs/ram3/nbt-aa-out-want";   // nbt_knob asks us to open input_multich_0 before switching to f3
 const char* const kAuxSourceFile = "/fs/ram3/nbt-aa-auxsource";
@@ -75,10 +76,26 @@ struct Stream {
         reported = 0; carry = 0; cutFlag = false;
     }
     void put(int16_t l, int16_t r) {
-        if (count == cap) { rd = (rd + 1) % cap; --count; ++cut; }
-        const unsigned w = (rd + count) % cap;
+        if (count == cap) { if (++rd == cap) rd = 0; --count; ++cut; }
+        unsigned w = rd + count;
+        if (w >= cap) w -= cap;    // (no division: slow on the NBT's Atom, and once per sample)
         buf[2 * w] = l; buf[2 * w + 1] = r;
         ++count;
+    }
+    // n stereo frames at once: what n times put() leaves, also when the ring is full (the oldest go)
+    void putAll(const uint8_t* pcm, size_t n) {
+        unsigned w = rd + count;
+        if (w >= cap) w -= cap;
+        for (size_t left = n; left;) {
+            const unsigned k = left < cap - w ? (unsigned)left : cap - w;
+            memcpy(buf + 2 * w, pcm, k * 4);
+            pcm += k * 4; left -= k; w += k;
+            if (w == cap) w = 0;
+        }
+        if (n > cap - count) {
+            const size_t over = n - (cap - count);
+            rd = (unsigned)((rd + over) % cap); count = cap; cut += over;
+        } else count += (unsigned)n;
     }
     static void emit(void* self, int l, int r) { ((Stream*)self)->put((int16_t)l, (int16_t)r); }
     // phone PCM (s16le, rate / channels of the stream) -> 48 kHz stereo frames: at 48 kHz as they came, else through the
@@ -89,7 +106,9 @@ struct Stream {
         const size_t frames = len / (2 * ch);
         const int16_t* s = (const int16_t*)pcm;
         in += frames;
-        if (rate == kRate || rate == 0) {
+        if ((rate == kRate || rate == 0) && ch == 2) {
+            putAll(pcm, frames);
+        } else if (rate == kRate || rate == 0) {
             for (size_t i = 0; i < frames; ++i) put(s[i * ch], s[i * ch + ch - 1]);
         } else if (!hqrs_init(&hq, rate, kRate)) {
             for (size_t i = 0; i < frames; ++i) hqrs_push(&hq, s[i * ch], s[i * ch + ch - 1], emit, this);
@@ -122,9 +141,12 @@ struct Stream {
         }
         if (!count) { waiting = true; ++dry; return false; }
         l = buf[2 * rd]; r = buf[2 * rd + 1];
-        rd = (rd + 1) % cap; --count; ++out;
+        if (++rd == cap) rd = 0;
+        --count; ++out;
         return true;
     }
+    // take() gives nothing and changes nothing: no sound here, or its reserve is still being collected
+    bool idle() const { return waiting && count < prebuffer; }
     void reset() { cut += count; rd = count = 0; waiting = true; havePrev = false; pos = 0; if (hq.t) hqrs_reset(&hq); }
     // phone bytes behind the frames that left the queue since the last call
     size_t consumedBytes() {
@@ -145,8 +167,10 @@ volatile bool g_stop = false;
 bool g_running = false;
 void* g_lib = 0;
 open_t a_open; handle_t a_notify; close_t a_close; getbuf_t a_getbuf; write_t a_write; err_t a_err;
-double g_duck = 1.0;               // media level: 1 normal, kDuck while a prompt / system sound plays
-const double kDuck = 0.25;         // about -12 dB
+double g_duck = 1.0;               // media level: 1 normal, g_duckLevel while a prompt / system sound plays
+// "Music volume during navigation" (nav-volume in the package, percent, none = 25, about -12 dB; read by gainPoll)
+const char* const kDuckFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/nav-volume";
+volatile int g_duckPercent = 25;
 const double kDuckStep = 1.0 / 2400;   // 50 ms ramp
 
 ConsumedFn g_consumed = 0;
@@ -236,6 +260,12 @@ struct GainLimiter {
         memset(this, 0, sizeof(*this));
         gainSmooth = initGain > 0.0 ? initGain : 1.0;
         inited = true;
+    }
+
+    // process() hands every frame on as it came and changes nothing: at 0 dB with nothing left to glide or decay
+    // (gainSmooth is 1 only after reset(); warm 0: the crossover is at rest)
+    bool through(int gainQ12) const {
+        return gainQ12 == 4096 && gainSmooth == 1.0 && !warm && envL == 0.0 && envH == 0.0;
     }
 
     void process(int& l, int& r, int gainQ12) {
@@ -357,6 +387,15 @@ void* gainPoll(void*) {
             if (g != last) { printf("AA_MEDIA_OUT audio gain: x%.2f (%s)\n", g / 4096.0, got ? b : "0 dB"); last = g; }
             g_gainQ12 = g;
         }
+        if (flashTicks == 20) {   // once a second, with the gain's file
+            char d[16] = {0};
+            int percent = 25;
+            if (FILE* f = fopen(kDuckFile, "r")) {
+                if (fgets(d, sizeof(d), f)) percent = atoi(d);
+                fclose(f);
+            }
+            g_duckPercent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+        }
         --flashTicks;
         usleep(50000);
     }
@@ -365,20 +404,51 @@ void* gainPoll(void*) {
 
 double g_mFade = 0.0, g_mLastL = 0.0, g_mLastR = 0.0, g_mTailL = 0.0, g_mTailR = 0.0;
 
+// Most of the time only music plays, with nothing to fade, duck or scale: then mixMain's loop gives every sample as it
+// came, so they are copied (with g_mx held; as mix_copy in cp_audio.c). Or nothing plays at all (a pause, another source):
+// silence. Returns how many frames: up to the ring's end, 0 when anything else is going on.
+size_t mixCopy(int16_t* o, size_t frames, int gain) {
+    Stream& m = g_s[S_MEDIA];
+    if (g_duck != 1.0 || !g_mainLim.through(gain) || (!g_elsewhere && (!g_s[S_GUIDE].idle() || !g_s[S_SYSTEM].idle())) ||
+        !frames)
+        return 0;
+    if (m.idle() || (g_elsewhere && g_voiceMedia)) {
+        if (g_mFade != 0.0 || g_mLastL != 0.0 || g_mLastR != 0.0) return 0;   // the last sample is still dying away
+        memset(o, 0, frames * 4);
+        return frames;
+    }
+    if (m.waiting || !m.count || m.cutFlag || g_mFade != 1.0) return 0;
+    size_t n = m.cap - m.rd;
+    if (n > m.count) n = m.count;
+    if (n > frames) n = frames;
+    memcpy(o, m.buf + 2 * m.rd, n * 4);
+    m.rd += (unsigned)n;
+    g_mLastL = m.buf[2 * m.rd - 2];
+    g_mLastR = m.buf[2 * m.rd - 1];
+    if (m.rd == m.cap) m.rd = 0;
+    m.count -= (unsigned)n;
+    m.out += n;
+    return n;
+}
+
 // main output: media, plus guidance / system unless they go elsewhere
 void mixMain(int16_t* o, size_t frames) {
     const int gain = g_gainQ12;
+    const double duckLevel = g_duckPercent / 100.0;
     pthread_mutex_lock(&g_mx);
-    for (size_t i = 0; i < frames; ++i) {
+    for (size_t i = mixCopy(o, frames, gain); i < frames; ++i) {
         int ml = 0, mr = 0, gl = 0, gr = 0, sl = 0, sr = 0;
         const bool m = !(g_voiceMedia && g_elsewhere) && g_s[S_MEDIA].take(ml, mr);   // else on the prompt output
         bool g = false, s = false;
         if (!g_elsewhere) { g = g_s[S_GUIDE].take(gl, gr); s = g_s[S_SYSTEM].take(sl, sr); }
         const bool prompt = !g_elsewhere && (g || s || !g_s[S_GUIDE].waiting || !g_s[S_SYSTEM].waiting);
-        if (prompt && g_duck > kDuck) g_duck -= kDuckStep;
-        else if (!prompt && g_duck < 1.0) {
+        const double level = prompt ? duckLevel : 1.0;
+        if (g_duck > level) {
+            g_duck -= kDuckStep;
+            if (g_duck < level) g_duck = level;
+        } else if (g_duck < level) {
             g_duck += kDuckStep / 10;   // slower back up (0.5 s)
-            if (g_duck > 1.0) g_duck = 1.0;   // exactly 1 (2026-12-13), whatever the rounding of the steps
+            if (g_duck > level) g_duck = level;   // exactly 1 (2026-12-13), whatever the rounding of the steps
         }
         if (m) {
             if (g_s[S_MEDIA].cutFlag) {
@@ -449,12 +519,12 @@ void reportConsumed() {
 // ---- one A2I output -------------------------------------------------------------------------------------------------
 // F3 (user 2026-12-04/06, OrpheeGT's finding): our music plays as main source f3, iDrive's Online Entertainment 1,
 // instead of f6 (GitHub issue #73: in cars with rear-seat screens f6 belongs to the rear and the car refuses it, so no
-// music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz: left on channel 0, right on
-// 1, zeros on 2..7, in 4096-byte buffers (256 frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the
-// input refuses 11). Only the first program to open that input is heard: it is opened at the session start and kept
-// open, and nbt_knob asks for f3 only once /fs/ram3/nbt-aa-out-open says so. The mix stays 48 kHz stereo (the phone
-// sends music only at 48 kHz); one 48 -> 44.1 kHz conversion at this output (fillMulti). The car accepted f3 on
-// 2026-11-18 (no OE coding).
+// music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz: left and right on 0 / 1 and
+// again on 2 / 3, as BMW's own player does (why: cp_audio.c, "the outputs"), zeros on 4..7, in 4096-byte buffers (256
+// frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the input refuses 11). Only the first program to
+// open that input is heard: it is opened at the session start and kept open, and nbt_knob asks for f3 only once
+// /fs/ram3/nbt-aa-out-open says so. The mix stays 48 kHz stereo (the phone sends music only at 48 kHz); one 48 -> 44.1
+// kHz conversion at this output (fillMulti). The car accepted f3 on 2026-11-18 (no OE coding).
 // Package size (2026-11-18): 1024-byte packages (5.3 ms) meant ~190 packages a second, and the writer polled
 // GetNotification every millisecond in between: about 1000 wakeups a second per output, competing with the session
 // and the decoder for the CPU (knob input on the Android Auto picture became slow). Now 4096-byte packages (21 ms), and
@@ -548,7 +618,7 @@ bool pump(Out& o, void (*fill)(int16_t*, size_t)) {
     // the web page's copy, only while somebody listens there (sound_tap.h)
     nbt_sound_put(&o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)buf, (unsigned)(size / o.frameBytes), o.frameBytes / 2, o.rate);
     reportConsumed();
-    rc = a_write(o.h, buf, size, 0);
+    rc = a_write(o.h, buf, size, o.multich && !o.primed ? kMultiStereo : 0);
     if (rc) {
         printf("AA_MEDIA_OUT %s: Out_Write rc=%d %s\n", o.name, rc, a_err ? a_err(rc) : "");
         usleep(20000);
@@ -581,8 +651,8 @@ void logStats() {
 
 // the main output on input_multich_0 (f3): the 48 kHz stereo mix to 44.1 kHz through the polyphase converter
 // (hq_resample.h, 2026-12-13: flat to 20 kHz, images and aliases 100 dB down; until then a straight line between two
-// samples, -5.3 dB at 20 kHz and a 10 kHz tone with an alias at 6.1 kHz 24 dB below it), as 8 channels (L, R, 6 zeros);
-// the mix is taken 64 frames ahead. Linear as before only if the filter's table could not be made.
+// samples, -5.3 dB at 20 kHz and a 10 kHz tone with an alias at 6.1 kHz 24 dB below it), as 8 channels (L, R, L, R,
+// 4 zeros); the mix is taken 64 frames ahead. Linear as before only if the filter's table could not be made.
 struct Resample { double pos; int pl, pr, cl, cr; int16_t blk[2 * 64]; unsigned n, i; bool started; struct hqrs hq; };
 Resample g_rs;
 void rsNext(int& l, int& r) {
@@ -590,15 +660,22 @@ void rsNext(int& l, int& r) {
     l = g_rs.blk[2 * g_rs.i]; r = g_rs.blk[2 * g_rs.i + 1];
     ++g_rs.i;
 }
-void rsPull(void*, int* l, int* r) { rsNext(*l, *r); }
+void putFrame(int16_t* f, int l, int r) {
+    f[0] = f[2] = (int16_t)l;
+    f[1] = f[3] = (int16_t)r;
+    f[4] = f[5] = f[6] = f[7] = 0;
+}
 void fillMulti(int16_t* o, size_t frames) {
     if (!hqrs_init(&g_rs.hq, kRate, kMultiRate)) {
-        for (size_t k = 0; k < frames; ++k) {
-            int16_t* f = o + kMultiChannels * k;
-            int l, r;
-            hqrs_pull(&g_rs.hq, rsPull, 0, &l, &r);
-            f[0] = (int16_t)l; f[1] = (int16_t)r;
-            for (unsigned c = 2; c < kMultiChannels; ++c) f[c] = 0;
+        while (frames) {   // 48 to 44.1 kHz: every frame made takes one or two, so the mix is never asked too early
+            int16_t t[2 * 64];
+            unsigned used = 0;
+            if (g_rs.i >= g_rs.n) { mixMain(g_rs.blk, 64); g_rs.n = 64; g_rs.i = 0; }
+            const unsigned made = hqrs_block(&g_rs.hq, g_rs.blk + 2 * g_rs.i, g_rs.n - g_rs.i, &used, t,
+                                             frames < 64 ? (unsigned)frames : 64);
+            g_rs.i += used;
+            frames -= made;
+            for (unsigned k = 0; k < made; ++k, o += kMultiChannels) putFrame(o, t[2 * k], t[2 * k + 1]);
         }
         return;
     }
@@ -606,10 +683,8 @@ void fillMulti(int16_t* o, size_t frames) {
     if (!g_rs.started) { rsNext(g_rs.pl, g_rs.pr); rsNext(g_rs.cl, g_rs.cr); g_rs.pos = 0; g_rs.started = true; }
     for (size_t k = 0; k < frames; ++k) {
         while (g_rs.pos >= 1.0) { g_rs.pl = g_rs.cl; g_rs.pr = g_rs.cr; rsNext(g_rs.cl, g_rs.cr); g_rs.pos -= 1.0; }
-        int16_t* f = o + kMultiChannels * k;
-        f[0] = (int16_t)(g_rs.pl + (int)((g_rs.cl - g_rs.pl) * g_rs.pos));
-        f[1] = (int16_t)(g_rs.pr + (int)((g_rs.cr - g_rs.pr) * g_rs.pos));
-        for (unsigned c = 2; c < kMultiChannels; ++c) f[c] = 0;
+        putFrame(o + kMultiChannels * k, g_rs.pl + (int)((g_rs.cl - g_rs.pl) * g_rs.pos),
+                 g_rs.pr + (int)((g_rs.cr - g_rs.pr) * g_rs.pos));
         g_rs.pos += step;
     }
 }

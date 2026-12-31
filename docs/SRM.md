@@ -1,7 +1,9 @@
 # SRM update: installing the plugin without REMOTE_HMI coding (experimental)
 
-The plugin normally needs `REMOTE_HMI` and `TERMINAL_UI` in the head unit's coding (README). This fork supports
-both the normal coded loader path and an SRM path that runs the plugin without those coding bits, with one shared
+SRM replaces the coding, not SSH: a USB stick installs the plugin with or without it.
+
+The plugin normally needs `REMOTE_HMI` in the head unit's coding (README; not `TERMINAL_UI`). This fork supports
+both the normal coded loader path and an SRM path that runs the plugin without that coding bit, with one shared
 install/update/uninstall service:
 
 - `src/srm/aa_service.h` – the boot service shared by `aa_guard.c` (SRM) and `aa_loader.c` (normal). Installers only
@@ -42,7 +44,8 @@ The shared service:
   files into place, writes the slot file, removes `disabled`/`gateway`, deletes the staging directory, and `sync()`s.
   To guard against BMW's SWIP daemon automatically re-extracting `UPD12345.BIN` from a USB stick left plugged in, the
   service refuses to overwrite a slot marked `unproven` with the exact same staged `version` (keeping `unproven`
-  intact), and `install auto` skips re-installing the same version over an already valid selected slot (unless
+  intact; when no other slot can start it goes on once more, the file `again` in the slot says so: the first start may
+  only have been cut short), and `install auto` skips re-installing the same version over an already valid selected slot (unless
   upgrading from non-SRM to SRM).
 - `uninstall`: removes `/var/opt/sys/srm.cfg` first if it names our guard (so a later boot never preloads a missing
   guard; any other `srm.cfg`, e.g. HU Tool's for SSH on port 31, stays), then the guard and legacy hook, then
@@ -141,8 +144,9 @@ plugin and no slot info.
 The four CAFD coding bits stay off. The hook instead patches `CHmiVariantServer::getVariant` (its vtable slot +8,
 located at run time by the Itanium RTTI name `17CHmiVariantServer`) to answer 1 for the two derived coding
 features that gate A4A and Remoting in `CHmiMainProcess::init` (which shift across I-step builds: e.g.
-`0x4f4e`/`0x4f4f` on `003_005_001`, `0x4f5a`/`0x4f5b` on `003_012_003`, `0x4f5c`/`0x4f5d` on `003_013_001`). Both
-ids are resolved dynamically at start-up from `CHmiMainProcess::init` right before `"NULL != m_pA4AProcUnit"` and
+`0x4f4e`/`0x4f4f` on `003_005_001`, `0x4f5a`/`0x4f5b` on `003_012_003`, `0x4f5c`/`0x4f5d` on `003_013_001`;
+NBT_C12341I from 2012 has one for both, `0x4f3f`, and no `CSpecialAppsHelper` to compare it with). The ids are
+resolved dynamically at start-up from `CHmiMainProcess::init` right before `"NULL != m_pA4AProcUnit"` and
 cross-checked against `CSpecialAppsHelper::allow` (RTTI `18CSpecialAppsHelper` vtable slot +8); if unresolved or
 mismatched, the hook leaves `HmiMain3D` untouched. With those answered true, `HmiMain3D` builds its remote-UI
 infrastructure and scans `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto` itself (creating the real
@@ -184,17 +188,17 @@ three real `HmiMain3D` builds (`003_005_001`, `003_012_003`, and the emulator's 
 
 ## The installer
 
-`installer/nbt_aa_installer.py` (Windows .exe: `installer\dist\NBT-AndroidAuto-Installer.exe`, built with
-`installer\build_windows.ps1`) has a **Method** choice:
+`installer/nbt_aa_installer.py` (Windows: `installer\dist\NBT-AndroidAuto-Installer\`, built with
+`installer\build_windows.ps1`) installs one of two ways:
 
-- **SSH (head unit):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
+- **Network cable (SSH):** uploads the staged package + request over SSH and writes the bootstrap files (loader/manifest
   for normal mode, guard/srm.cfg for SRM). The slot can be automatic (the other than the running one) or A/B.
   Uninstall queues an uninstall request.
-- **USB stick:** the user selects the slot not in use (default), A or B, and optionally **Install with SRM**.
+- **USB stick:** into the slot not in use (default), or A or B under **Advanced**, optionally with **Install with SRM**.
   The installer builds the SWIP update from the bundled payload (staged files, bootstrap files, request last) and writes `UPD12345.BIN`
   to the selected folder or removable drive (the car's **Settings > Software update** looks for `UPD*.BIN`). **Uninstall** in USB mode writes a tiny
-  `UPD12345.BIN` containing only the uninstall request. **Format the drive as FAT32 first** works for a
-  Windows drive root and refuses fixed disks and `C:`.
+  `UPD12345.BIN` containing only the uninstall request. A stick that isn't FAT32 is formatted after a question (`--format`
+  on the command line): Windows drive roots only, never fixed disks or `C:`.
 
 Both methods are only transports for the same staged package and boot service. Uninstall finishes on the next start
 of the head unit; no service processes are running yet when the guard/loader service runs.

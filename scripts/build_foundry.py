@@ -151,7 +151,7 @@ def package(base, target):
                 raise ValueError("Unexpected ELF: " + name)
             z.writestr("payload/" + name, data)
         z.write(payload/"manifest.json", "payload/manifest.json")
-        for name in ("nbt_aa_installer.py", "requirements.txt", "README.md", "build_mac.sh", "test_installer_guard.py"):
+        for name in ("nbt_aa_installer.py", "nbt_ssh_unlock.py", "requirements.txt", "README.md", "build_mac.sh", "test_installer_guard.py"):
             z.write(installer/name, name)
         for name in ("LICENSE", "NOTICE.md", "LICENSE-GPL-3.0.txt", "docs/FOUNDRY.md"):
             z.write(ROOT/name, Path(name).name)

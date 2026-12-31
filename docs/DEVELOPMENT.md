@@ -168,7 +168,7 @@ Actions > Secrets):
 | `RES_7Z_PASSWORD` | its password |
 
 On the default branch the workflow also publishes a pre-release `v<date>.<run number>-<first 8 characters of the commit>`:
-the Windows installer `NBT-AndroidAuto-Installer-<version>.exe` (one file, the payload inside; built with
+the Windows installer `NBT-AndroidAuto-Installer-<version>-windows.zip` (a folder with the .exe, the payload beside it; built with
 `installer/build_windows.ps1`), the Python installer (`nbt_aa_installer.py`, `requirements.txt`, its README and
 the `payload/` made by `installer/make_payload.py --built`) as one ZIP, and `SHA256SUMS.txt`. The description links every commit since the previous release of the workflow.
 GitHub adds the source archives to every release itself. Once a pre-release has proven itself in a few cars, one of us
@@ -376,20 +376,20 @@ read-only diagnostic option (`--registry-all`, 2026-11-08) than the shipped prog
    itself (with the three PEM files): it collects everything into `installer/payload/` and writes `manifest.json` with SHA-256 per file. The PEM files are
    the public NBT-AAD head-unit identity; take them from `rt/` of a release payload. (Without `--built` the script
    uses the original developer's private build folders.)
-2. `installer/build_windows.ps1` builds the Windows .exe, `installer/build_mac.sh` the macOS app (on a Mac).
+2. `installer/build_windows.ps1` builds the Windows installer, `installer/build_mac.sh` the macOS app (on a Mac).
    paramiko must stay below 4 (the NBT only offers `ssh-rsa`).
 3. Test against the VM first: the installer has hidden options `--key <ssh key>` and `--root <test dir>` to install
    below a test folder instead of the system. Then test on a car.
 
-Release assets: the Windows .exe, the Python package ZIP (installer + payload), and SHA-256 sums.
+Release assets: the Windows installer ZIP, the Python package ZIP (installer + payload), and SHA-256 sums.
 
 The older test scripts `scripts/Test-QnxTls.py`, `Test-AndroidAutoCore.py` and `Test-AndroidAutoSession.py` still run
 the offline TLS and protocol tests (simulated phone) in the VM.
 
 ## Testing the F15 / F11 colour windscreen HUD
 
-Some 6WA cars (an F15 and an F11 with the colour windscreen HUD, an F10 2012 in the cluster itself) draw from other MOST
-areas than the standard 6WA cluster (`docs/CLUSTER-GUIDANCE.md`). For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20`
+6WA-full cars (an F15 and an F11 with the colour windscreen HUD, an F10 2012 in the cluster itself) draw from other MOST
+areas than the 6WA-extended cluster (`docs/CLUSTER-GUIDANCE.md`). For a manual test, use `nbt_cluster --f15-hud --demo --seconds 20`
 with the normal cluster process stopped. In the car the cluster is asked at the start and the layout
 chosen by its answer; `touch /var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-f15-hud` forces it: boot.sh then starts nbt_cluster with `--f15-hud` from the next
 reboot. 6WA / 6WB is still detected (or set with `cluster-6wa` / `cluster-6wb`); the layout is used on a 6WA only.
@@ -419,7 +419,8 @@ Pin the NBT host key in `local/nbt_known_hosts` first. The NBT shell lacks many 
 - **No standalone EGL experiments** on the car; one crashed it. Never copy VM-only libraries to the car.
 - Write files as `.tmp`, compare, then rename. Do not blindly repeat a command whose result is unknown.
 - Test new things in RAM (`/fs/ram3/...`) first; it is gone after a restart.
-- If the head unit hangs: hold the power button for about 30 s to restart the iDrive.
+- If the head unit hangs: hold the power button for about 30 s to restart the iDrive. Not every car reacts to it:
+  [other ways](TROUBLESHOOTING.md#restarting-the-head-unit).
 
 ## Open topics
 

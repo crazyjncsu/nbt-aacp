@@ -98,10 +98,13 @@ const unsigned k6waWideA = 0x09, k6waWideB = 0x0A, k6waWideBar = 0x16, k6waStree
 const int k6waStreetCols = 18;
 const uint8_t k6waWhite = 0x04, k6waBlack = 0x0A, k6waRed = 0x0B;
 bool g_plain6wa = false;  // a 6WA with the plain layout (k6wa): BMW's pictures as made for its wide area 0x09 / 0x0A
-bool g_wide6wa = false;   // ... drawn into that area (not with hud-6wa-05: scaled into 0x05 / 0x06 there)
+bool g_wide6wa = false;   // ... drawn into that area (else into 0x05 / 0x06: scaled for the HUD, unscaled with cdetect::besideHud)
 bool g_small6wa = false;  // ... a 6WB forced to 6WA (cdetect::has17): BMW draws into 0x05 / 0x06 there, unscaled
 const unsigned kHudSubs[] = { 0x09, 0x0A, 0x0B, 0x0F, 0x11, 0x13, 0x14 };
-bool g_6wa = false, g_fastTx = false;
+bool g_6wa = false;
+volatile bool g_fastTx = false;       // the cluster's commands on transmission type 0 (sendTo) ...
+volatile bool g_slowOnly = false;     // ... but not to one that refuses them there (cdetect::notNow, noStateWord)
+volatile long long g_notNowAt = 0;    // its last "not now" to a command of ours on type 0
 // hud-6wa-05 (below): the 6WA's picture, made for the wide area, is scaled by g_hudScale about k6waCx / k6waCy (the
 // middle of BMW's arrow there, x 60..115) onto the HUD's centre g_hudCx / g_hudCy; the file's line S,CX,CY sets them.
 // With 0.63, 60, 51 BMW's far arrow comes to x 44..78: BMW's own HUD arrow lay at x 43..75 (F34 trace, below)
@@ -112,13 +115,16 @@ const double kHudFoundScale = 0.66, kHudFoundCx = 58, kHudFoundCy = 45;
 const double k6waCx = 86, k6waCy = 72;
 bool g_xf = false;                                   // polyline(): map the 6WA cluster geometry onto the HUD surface
 volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC04Op = -1;
+volatile bool g_asked17 = false;                     // the question asked last was the one for 0x17: an Error (F) names no area
 volatile int g_probe15 = -1;                         // C04 on 0x15 (cdetect::colourLayout): -2 asked, 0 / 1 its answer
 volatile bool g_probe15Later = false;                // ... a refusal that may be another answer later (cdetect::askAgain)
 volatile unsigned g_listStart = 0;                   // which 6WA its function list says (cdetect::listStart)
 volatile bool g_has17 = false;                       // a 6WB's area 0x17 is there (cdetect::has17)
+volatile bool g_hudSame = false;                     // ... and the HUD's terminal says the same size: a 6WB in the old layout
 volatile unsigned g_refused = 0;                     // our commands to a plain 6WA's fields refused (cdetect::plainRefused)
 volatile int g_navW = 0, g_navH = 0;                 // the drawing area's size told to the navigation (cdetect::navSize)
 volatile int g_state6wa = -1;                        // a 6WA's state word C01, the bits that move the guidance (0x4004)
+volatile int g_sizeNewer = 0, g_askState = 0;        // the size changed after that word last did: it counts (placeWord); ask for the word
 // A 6WB's HUD without hud.on (owner 2026-12-21: used whenever it is there): its terminal 82/02 is asked for its guidance
 // area's size at the start; once it answers, the mirror is on as with an empty hud.on (cluster and HUD)
 volatile int g_hudProbe = 0, g_hudFound = 0;
@@ -284,14 +290,15 @@ void onInfo(uint32_t id, const uint8_t* p, uint32_t len, void*) {   // not the c
 }
 
 // ---- own commands vs. the iDrive navigation's ----------------------------------------------------------------------
-struct Pending { uint16_t fkt; uint8_t inst0, inst1; long long t; bool used; };
-const unsigned kPend = 1024;                         // 128 before the HUD mirror (every command can be sent twice now), 256 before
-                                                     // the M gauge: at some 60 commands a second a late answer found its own gone
+struct Pending { uint16_t fkt; uint8_t inst0, inst1; long long t; bool used, slow; };   // slow: sent on type 4
+const unsigned kPend = 1024;                         // on type 4 the answers of one of the clusters came 7 s late (383);
+                                                     // the M gauge sends some 60 commands a second: with 256 a late answer found its own gone
 Pending g_pend[kPend];
 unsigned g_pendNext = 0;
 pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 volatile long long g_bmwUntil = 0;
 volatile unsigned g_bmwResults = 0;
+volatile unsigned g_bmwTexts = 0;                    // BMW's navigation wrote into a plain 6WA's texts (cdetect::plainText)
 
 bool g_probe = false;                                // --bmp: log every HUDTerminal answer
 void put16(std::vector<uint8_t>& b, int v) { b.push_back((uint8_t)((v >> 8) & 0xff)); b.push_back((uint8_t)(v & 0xff)); }
@@ -333,6 +340,7 @@ int g_hudPct = -1, g_hudDx = 0, g_hudDy = 0;         // -1 = auto
 volatile int g_hudPlaneW = 0, g_hudPlaneH = 0;       // the HUD's 0x1F size (ImageGetSize), 0 = not known yet
 volatile int g_hudLaneW = 208, g_hudLaneH = 32;     // the HUD's 0x23 size; until it answers the owner's F10's (2026-12-13):
                                                      // a lane row drawn before the answer stuck out of it (simulator)
+volatile int g_iconW = 305, g_iconH = 44;           // the 6WB's 0x18 size (topPicture), until it answers the owner's F10's
 volatile int g_hudIconW = 286, g_hudIconH = 42;     // the HUD's 0x18 size (its top-line picture with bitmaps); until it
                                                      // answers the owner's F10's (2026-12-13)
 // where an arrow lies in the cluster's plane 0x1F, x 50..182, y 8..148: what the HUD's copy is fitted by (hudXf)
@@ -476,15 +484,16 @@ void guidanceOver() {
 void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx, bool track) {
     const bool hud = dst == g_hudDev && inst == g_hudInst;
     nbt::most::Msg m;
-    m.txType = (hud || g_fastTx) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
-    // the HUD takes a line colour (218) only as a Start, as BMW's navigation sends it: as a StartResultAck it answers
-    // error 04 and keeps its own line colour (white), every time (car logs 2026-12-18; KOMBI 16E6 0x802F09D4)
-    m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = hud && fkt == 0x218 ? 0 : 6; m.hdrTag = 0xFFFFu;
-    m.data = data;
+    m.txType = (hud || (g_fastTx && !g_slowOnly)) && tx == 4 ? 0 : tx; m.varTag = 1; m.varVal = 0;   // HUDTerminal: tx 0 for low lag
+    // a 6WB's cluster and HUD take a line colour (218) only as a Start, as BMW's navigation sends it: as a StartResultAck
+    // they answer error 04 and keep the last one or white (car logs 2026-12-18 and 2026-12-22; KOMBI 16E6 0x802F09D4)
+    m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = fkt == 0x218 ? 0 : 6; m.hdrTag = 0xFFFFu;
+    // the clusters that want type 4 get their texts in UTF-16 (336: boxes for letters)
+    m.data = !hud && g_slowOnly && fkt == 0x210 ? ctext::inUtf16(data) : data;
     if (track) {
         pthread_mutex_lock(&g_mx);
         Pending& p = g_pend[g_pendNext++ % kPend];
-        p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false;
+        p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false; p.slow = m.txType == 4;
         pthread_mutex_unlock(&g_mx);
     }
     if (hud) {
@@ -548,6 +557,13 @@ struct OneTerminal {
 // the last 8 s = the iDrive navigation draws.
 // --bench: time from sending an ImageAddBitmap to its answer
 volatile unsigned g_benchInst = 0; volatile int g_benchOp = -1; volatile long long g_benchT = 0;
+// ImageGetSize's answer: [area u16][w u16][h u16] (the cluster's 0x17 answered 309 x 330 that way); 7 bytes: one byte more first
+bool areaSize(const nbt::most::View& m, int& w, int& h) {
+    if (m.len < 6) return false;
+    const uint8_t* d = m.data + (m.len == 6 ? 2 : 3);
+    w = (d[0] << 8) | d[1]; h = (d[2] << 8) | d[3];
+    return w >= 8 && w <= 1000 && h >= 8 && h <= 1000;
+}
 void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
     if (m.fblock == kFb && m.inst == 0 && (m.src & 0xFF00u) == 0x0100u && !g_kombiSure &&
         (m.op == 0xC || m.op == 0xD || m.op == 0x9 || m.op == 0xF)) {
@@ -569,13 +585,22 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         g_probeC04 = cdetect::c04Answer(m.op);   // ErrorAck (9) too: discussion 38 (cluster_detect.hpp)
         g_probeC04T = nowMs();
     }
-    if (g_probe15 == -2 && m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 &&
+    if (g_probe15 == -2 && !(g_asked17 && m.op == 0xF) && m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 &&
         cdetect::colourLayout(m.op, m.data, m.len) >= 0 && !cdetect::notHere(m.op, m.data, m.len)) {
         g_probe15Later = cdetect::askAgain(m.op);
         g_probe15 = cdetect::colourLayout(m.op, m.data, m.len);
     }
     if (g_hudProbe && m.fblock == kFb && m.src == g_kombi && m.inst == 2 && m.op == 0xD) g_hudFound = 1;
-    if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 && cdetect::has17(m.op, m.data, m.len)) g_has17 = true;
+    if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC04 && m.op == 0xD && m.len >= 2 && m.data[1] == kIconA) {
+        int w = 0, h = 0;
+        if (areaSize(m, w, h)) { printf("[cluster] top line 0x18: %d x %d\n", w, h); g_iconW = w; g_iconH = h; }
+    }
+    if (m.fblock == kFb && m.src == g_kombi && m.fkt == 0xC04 && cdetect::has17(m.op, m.data, m.len)) {
+        static std::string size;   // the cluster's own, asked first
+        const std::string now((const char*)m.data, m.len);
+        if (m.inst == 0) { size = now; g_has17 = true; }
+        if (m.inst == 2) g_hudSame = now == size;
+    }
     // where a 6WA shows the guidance (Deadlesszombie, discussion 268): the size the cluster gives the navigation (a SetGet,
     // op 2; cdetect::navSize), and the cluster's state word
     if (m.fblock == 0x52 && m.src == g_kombi && m.fkt == 0xCFF && m.op == 0x2) {
@@ -583,11 +608,17 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         if (cdetect::navSize(m.data, m.len, w, h) && (w != g_navW || h != g_navH)) {
             printf("[cluster] the navigation's drawing area: %d x %d\n", w, h);
             g_navW = w; g_navH = h;
+            g_sizeNewer = 1; g_askState = 1;
         }
     }
     if (m.fblock == kFb && m.src == g_kombi && m.inst == 0 && m.fkt == 0xC01 && m.op == 0xC && m.len >= 2) {
         const int v = (m.data[0] << 8) | m.data[1];
+        if (cdetect::noStateWord(m.data, m.len) && !g_slowOnly) {
+            g_slowOnly = true;
+            printf("[cluster] state word FFFF: drawn on transmission type 4 as BMW's navigation does\n");
+        }
         if (g_6wa && (v & 0x4004) != g_state6wa) printf("[cluster] 6WA state word C01 = %04X\n", (unsigned)v);
+        if ((v & 0x4004) != g_state6wa) g_sizeNewer = 0;
         g_state6wa = v & 0x4004;
     }
     if (m.fblock == kFb && m.src == g_kombi && m.fkt == 0xC04 && g_probeC04Op < 0)   // any answer's op, for the log: two
@@ -628,11 +659,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
                 for (size_t i = 0; i < m.len && i < 16; ++i) o += snprintf(hex + o, sizeof(hex) - o, "%02X ", m.data[i]);
                 printf("[hud] area 0x%02X size answer (len %u): %s\n", area, (unsigned)m.len, hex);
             }
-            // [inst u16][w u16][h u16] (the cluster's 0x17 answered 309 x 330 that way); 7 bytes: one byte more first
             int w = 0, h = 0;
-            if (m.len == 6) { w = (m.data[2] << 8) | m.data[3]; h = (m.data[4] << 8) | m.data[5]; }
-            else if (m.len >= 7) { w = (m.data[3] << 8) | m.data[4]; h = (m.data[5] << 8) | m.data[6]; }
-            if (w >= 8 && w <= 1000 && h >= 8 && h <= 1000) {
+            if (areaSize(m, w, h)) {
                 if (area == kDraw && (w != g_hudPlaneW || h != g_hudPlaneH)) {
                     g_hudPlaneW = w; g_hudPlaneH = h;
                     printf("[hud] HUD plane 0x1F: %d x %d\n", w, h);
@@ -667,15 +695,31 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         }
         pthread_mutex_unlock(&g_mx);
     }
-    if (g_6wa && m.fblock == kFb && m.src == g_kombi && m.op == 0x9) {
-        static long long lastErr = 0; static bool said15 = false;
-        const bool is15 = m.fkt == 0xC04 && m.len >= 2 && m.data[0] == 0x00 && m.data[1] == 0x15;   // asked again and again: once
+    // ours only (the iDrive navigation's client gets a copy of some of the refusals); left open in the list. All four such
+    // clusters are 6WAs: a 6WB is not slowed down for one that comes by
+    if (g_6wa && m.fblock == kFb && m.src == g_kombi && m.inst == 0 && cdetect::notNow(m.op, m.data, m.len)) {
         const long long te = nowMs();
-        if (te - lastErr > 1000 && !(is15 && said15)) {
+        bool mine = false, wasSlow = false;
+        pthread_mutex_lock(&g_mx);
+        for (unsigned i = 0; i < kPend && !mine; ++i) {
+            const Pending& p = g_pend[i];
+            mine = !p.used && p.fkt == m.fkt && te - p.t < 1000 && p.inst0 == m.data[0] && p.inst1 == m.data[1];
+            if (mine) wasSlow = p.slow;
+        }
+        pthread_mutex_unlock(&g_mx);
+        if (mine && !wasSlow) g_notNowAt = te;
+    }
+    if (g_6wa && m.fblock == kFb && m.src == g_kombi && m.op == 0x9) {
+        static long long lastErr = 0; static bool said15 = false, said17 = false;
+        const bool size = m.fkt == 0xC04 && m.len >= 2 && m.data[0] == 0x00;   // asked again and again: once each
+        const bool is15 = size && m.data[1] == 0x15, is17 = size && m.data[1] == 0x17;
+        const long long te = nowMs();
+        if (te - lastErr > 1000 && !(is15 && said15) && !(is17 && said17)) {
             lastErr = te;
             if (is15) said15 = true;
-            printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X %02X %02X\n", m.fkt, (unsigned)m.len, m.len > 0 ? m.data[0] : 0,
-                   m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0);
+            if (is17) said17 = true;
+            printf("[cluster] 6WA ErrorAck fkt %03X len %u: %02X %02X %02X %02X (82/%02X to %04X)\n", m.fkt, (unsigned)m.len, m.len > 0 ? m.data[0] : 0,
+                   m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, m.inst, m.dst);
         }
     }
     if (m.fblock != kFb || m.src != g_kombi || m.op != 0xD) return;
@@ -685,13 +729,18 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
     pthread_mutex_lock(&g_mx);
     for (unsigned i = 0; i < kPend && !ours; ++i) {
         Pending& p = g_pend[i];
-        if (!p.used && p.fkt == m.fkt && t - p.t < 8000 && (m.len < 2 || (m.data[0] == p.inst0 && m.data[1] == p.inst1))) {
+        if (!p.used && p.fkt == m.fkt && t - p.t < (g_slowOnly ? 15000 : 8000) && (m.len < 2 || (m.data[0] == p.inst0 && m.data[1] == p.inst1))) {
             p.used = true; ours = true; ackMs = t - p.t;
         }
     }
     pthread_mutex_unlock(&g_mx);
     if (ours && m.fkt == 0x20E && ackMs >= 0)
         printf("%9.3f [cluster] 6WA swap ack in %lld ms\n", t / 1000.0, ackMs);
+    // told by whom the answer goes to: soon after a text of ours, BMW's matches ours above. Only once ours have come to our
+    // own address, or every text of ours would be sent again for its own answer
+    static bool toUs = false;
+    if (m.dst == g_most.deviceId()) toUs = toUs || ours;
+    else if (toUs && g_plain6wa && m.inst == 0 && cdetect::plainText(m.fkt, m.data, m.len)) g_bmwTexts = g_bmwTexts + 1;
     if (!ours) {
         // the iDrive navigation draws in bursts (polygons 21D, buffer swaps 20E, cursor C06, bar 227): only several foreign
         // drawing results within 3 s count (car 2026-11-08: single stray results made v2 yield wrongly)
@@ -702,8 +751,8 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         static long long lastLog = 0;
         if (t - lastLog > 1000) {
             lastLog = t;
-            printf("[cluster] foreign result fkt %03X len %u: %02X %02X %02X %02X (count %u)\n", m.fkt, (unsigned)m.len,
-                   m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, count);
+            printf("[cluster] foreign result fkt %03X len %u: %02X %02X %02X %02X (count %u, 82/%02X to %04X)\n", m.fkt, (unsigned)m.len,
+                   m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0, m.len > 3 ? m.data[3] : 0, count, m.inst, m.dst);
         }
         if (count >= 4) { g_bmwUntil = t + 20000; ++g_bmwResults; }
     }
@@ -719,6 +768,14 @@ void bar(int value, unsigned inst = kBar) {
     std::vector<uint8_t> b; put16(b, inst);
     b.push_back(0); b.push_back(0); b.push_back((uint8_t)(value >> 8)); b.push_back((uint8_t)value);   // i32 value
     b.push_back(2); send(0x227, b);
+}
+// the bar's scale (229: type, lowest, highest, step, each number an i32 with one byte after it): BMW's navigation sets
+// 0..255 when it makes its areas. Not in bforecast's X3 (428): there the bar's frame stayed empty. The logs show BMW's first
+// 12 bytes; the last 6 are what st1ng's clusterhud-service sends for a 6WB's bar (an F33). A 6WA's own program takes nothing
+// but the highest from it (read by LeongKY, HUD-Plus). A MINI's bar 0x16 was empty without a 229 too (st1ng's notes)
+void barRange(unsigned inst) {
+    static const uint8_t kRange[] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 1, 0 };
+    std::vector<uint8_t> b; put16(b, inst); b.insert(b.end(), kRange, kRange + sizeof(kRange)); send(0x229, b);
 }
 void text(unsigned inst, const std::string& iso) {
     std::vector<uint8_t> b; put16(b, inst); b.push_back(1);          // 01: the 6WB shows Latin-1 (car 2026-12-13: š, Ž wrong; cluster_text.hpp)
@@ -745,6 +802,12 @@ void hudText(unsigned inst, const std::vector<unsigned>& cps) {
 // distance and unit (ASCII) in UTF-16 as SFGtoha's F15 showed them, then in Latin-1 as Rainer's F11 also got them
 void hudNumber(unsigned inst, const std::string& ascii) { hudText(inst, ctext::codePoints(ascii)); text(inst, ascii); }
 void hudSubs(bool on) { for (size_t i = 0; i < sizeof(kHudSubs) / sizeof(kHudSubs[0]); ++i) visible(kHudSubs[i], on); }
+// the colour layout's arrow and lane pairs (kF15Hud's dec and lane, in kHudSubs too) are shown only with something in them
+// (pairShown): they are the black box behind the arrow of a 6WA-full. dontpannic88's car showed none with the 3D layout,
+// which hid all four, nor in the far view with the arrow's pair off; near, with the arrow in it, the box was back, and the
+// distance and street stayed all the time (discussion 102, 2026-12-18 and 2026-12-26). So the arrow's pair stays off and
+// the near view's arrow goes with its icon into the guiding pair, which is see-through there
+void pairShown(unsigned a, unsigned cur, bool on) { visible(cur == a ? a + 1 : a, false); visible(cur, on); }
 // the distance or its unit as BMW's controller sends them (0x850a0e4): the caller sends only a change; after a send the
 // field is made visible if it was hidden; no distance: hidden
 void distText(unsigned inst, const std::string& s, const std::string& was, bool utf16) {
@@ -761,7 +824,11 @@ void clear6wa(const ClusterLayout& layout) {
 }
 // BMW's bar 0x16: a plain 6WA's, at the HUD's size too (Deadlesszombie's F82 showed it in the
 // HUD without hud-6wa-05, PR 304). Not on a 6WB forced to 6WA: which area BMW's bar has there is not known
-bool plain6waBar() { return g_plain6wa && !g_small6wa; }
+// the clusters on type 4 have it too, small area or not: BMW's navigation shows it on r56jar's (383), ours on bforecast's (428)
+bool plain6waBar() { return g_plain6wa && (!g_small6wa || g_slowOnly); }
+// a 6WB forced to 6WA draws into its cluster with the HUD on as well: its word does not count
+int place6wa() { return cdetect::placeWord(g_state6wa, g_sizeNewer != 0, g_navW, g_navH); }
+bool guidanceOnHud() { return cdetect::onHud(g_small6wa ? -1 : place6wa(), g_navW, g_navH); }
 // everything of ours in a 6WA layout but its area (the caller hides that last)
 void hide6wa(const ClusterLayout& layout) {
     if (layout.street) {
@@ -779,6 +846,10 @@ void hide6wa(const ClusterLayout& layout) {
 typedef carrow::Pt Pt;
 unsigned g_item = 0x80;
 unsigned g_inst = kDraw;                             // instance the polygons go to
+// Those clusters (g_slowOnly) do not show the top rows of the small pair 0x05 / 0x06: the tip of BMW's small arrow, from y 0
+// on, came out flat (wolfeeydebug's F25, 428). The far view, y 0..114, goes this much lower there
+const int kSlowLower = 6;
+int g_lower = 0;
 void polyline(const std::vector<Pt>& p, int type) {
     std::vector<uint8_t> b; put16(b, g_inst); put16(b, g_item++); b.push_back((uint8_t)type); b.push_back((uint8_t)p.size());
     for (size_t i = 0; i < p.size(); ++i) {
@@ -791,7 +862,7 @@ void polyline(const std::vector<Pt>& p, int type) {
             x = (int)floor((x - k6waCx) * g_hudScale + g_hudCx + 0.5);
             y = (int)floor((y - k6waCy) * g_hudScale + g_hudCy + 0.5);
         }
-        put16(b, x); put16(b, y);
+        put16(b, x); put16(b, y + g_lower);
     }
     send(0x21D, b);
 }
@@ -895,10 +966,11 @@ void gvDraw(unsigned inst, const gv::Items& v, size_t fixedFrom = (size_t)-1) {
         // a 6WA draws filled polygons only (car 2026-12-18: a roundabout's big symbol showed its fills alone, its
         // circles as small squares, none of its lines; the far view, fills only, was whole): a line as one band a
         // segment, half its width longer at each end so the joints are covered, a circle as a filled polygon, both in
-        // the fill colour of BMW's RGBA (for its four colours the same number as the line's). The circle only where
-        // that was seen, the plain layout: in the colour layout's pair BMW's own navigation sends the one-point line
-        // (an F10's trace, discussion 40: 219 [0004][08], 21D [0004][0004] 02 01 [0058][000B])
-        if (g_6wa && (it.kind == gv::kStroke || (it.kind == gv::kCircle && g_plain6wa)) && !it.p.empty()) {
+        // the fill colour of BMW's RGBA (for its four colours the same number as the line's). The circle in the colour
+        // layout too, though BMW's own navigation sends the one-point line there (an F10's trace, discussion 40: 219
+        // [0004][08], 21D [0004][0004] 02 01 [0058][000B]): of a roundabout's white disc, black disc and black wedges the
+        // black disc alone was missing, its ring filled to the middle (dontpannic88's photos, discussion 102, 2026-12-26)
+        if (g_6wa && (it.kind == gv::kStroke || it.kind == gv::kCircle) && !it.p.empty()) {
             gvSet(inst, 2, 0x219, 0); gvSet(inst, 0, 0x21B, gv::fillIndex(it.rgba));
             if (it.kind == gv::kCircle) {
                 const double r = it.size / 2.0;
@@ -936,6 +1008,34 @@ void gvDraw(unsigned inst, const gv::Items& v, size_t fixedFrom = (size_t)-1) {
 // Ring radius 42 at 86,64 (owner 2026-12-19: 10 px left of 96, which kept it clear of the car's own signs, x 53): clear
 // of our sign and alert on the right (x 146) and of the lane row (y 128); the arcs as BMW's (10..100, 135..220, 255..340 degrees), the ring 0.31 of the radius thick
 const double kOwnRingX = 86, kOwnRingY = 64, kOwnRingR = 42;
+// the same ring on a 6WA-full (the colour layout), near and as the far view's small one: BMW's, a black disc on a white
+// one, came out filled there (gvDraw), on tofandao-stack's F10 as well, drawn as polygons in the plain layout's area. So
+// nothing black on white and no hollow shape: each arc as steps four-cornered pieces, as the digits, which are whole.
+// Near: from x 48 on, right of the sign and alert (kOnColourHud)
+const double kFullRingX = 90, kFullRingY = 66, kFullRingR = 36;
+gv::Items ringPieces(bool clockwise, double cx, double cy, double R, int steps) {
+    gv::Items out;
+    const double t = R * 0.31, Ri = R - t, Rm = (R + Ri) / 2, w = t * 0.55;
+    const double arcs[3][2] = { { 10, 100 }, { 135, 220 }, { 255, 340 } };
+    for (int k = 0; k < 3; ++k)
+        for (int i = 0; i <= steps; ++i) {   // the last one is the arrowhead
+            const double a = (arcs[k][0] + (arcs[k][1] - arcs[k][0]) * i / steps) * M_PI / 180;
+            const double b = i < steps ? (arcs[k][0] + (arcs[k][1] - arcs[k][0]) * (i + 1) / steps) * M_PI / 180 : a + t * 1.15 / Rm;
+            std::vector<carrow::V> q;
+            if (i < steps) {
+                q.push_back(carrow::mk(R * cos(a), R * sin(a))); q.push_back(carrow::mk(R * cos(b), R * sin(b)));
+                q.push_back(carrow::mk(Ri * cos(b), Ri * sin(b))); q.push_back(carrow::mk(Ri * cos(a), Ri * sin(a)));
+            } else {
+                const double h = a - 1.5 / Rm;   // its back a little into the arc: no gap between them
+                q.push_back(carrow::mk((R + w) * cos(h), (R + w) * sin(h))); q.push_back(carrow::mk(Rm * cos(b), Rm * sin(b)));
+                q.push_back(carrow::mk((Ri - w) * cos(h), (Ri - w) * sin(h)));
+            }
+            gv::Item it; it.kind = gv::kFill; it.rgba = 0xC0C0C0FFu; it.colour = gv::fillIndex(it.rgba); it.line = 0; it.size = 0;
+            for (size_t j = 0; j < q.size(); ++j) it.p.push_back(P(cx + (clockwise ? -q[j].x : q[j].x), cy - q[j].y));
+            out.push_back(it);
+        }
+    return out;
+}
 gv::Items ownRing(bool clockwise) {
     gv::Items out;
     const double cx = kOwnRingX, cy = kOwnRingY, R = kOwnRingR, t = R * 0.31, Ri = R - t, Rm = (R + Ri) / 2;
@@ -1013,7 +1113,8 @@ gv::Items gvLaneItems(const gv::Display& d, const std::vector<Lane>& lanes) {   
     }
     return v;
 }
-void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLanes, gvLaneItems(d, lanes)); }
+// shown again after each draw, as gvSymbol: hidden by something else, the row stayed away for the whole drive (buzzer, discussion 369)
+void gvLanes(const gv::Display& d, const std::vector<Lane>& lanes) { gvDraw(kLanes, gvLaneItems(d, lanes)); visible(kLanes, true); }
 // BMW's view kind for the frame (gv::viewOf; far while a loaded display lacks it). A reached destination (DRA) from the
 // frame its phase turns NOW, for gv::kArrivedMs: BMW's trigger ("final destination reached", 0x849e6fa) is not decoded,
 // this one is inferred. since: when the destination's NOW began (0: not in it)
@@ -1072,6 +1173,7 @@ void gvPair(unsigned a, unsigned& cur, const gv::Items& v) {
 bool isRoundabout(int type) {
     return type == 32 || type == 33 || type == 34 || type == 35 || type == 43 || type == 44 || type == 45 || type == 46;
 }
+bool cwRing(int type) { return type == 32 || type == 33 || type == 43 || type == 44; }   // left-hand traffic
 struct Nav { int status, type, unit, type2, speedLimit, exitNo; long long angle, dist; bool hasAngle, screen, alert; long mtime; std::string distText, road, road2, lanes, exits; };
 bool readNav(Nav& n) {
     struct stat st;
@@ -1365,7 +1467,15 @@ void vectorNumber(const char* num, double cx, double cy, double h, double gapPar
         const double gx = x0 - (num[k] == '1' ? 0.4 * sc : 0), gy = cy - h / 2;
         std::vector<carrow::V> run;
         for (int i = 0; i <= n; ++i)
-            if (i == n || p[2 * i] < 0) { if (run.size() >= 2) polyline(carrow::ribbon(run, half)); run.clear(); }
+            if (i == n || p[2 * i] < 0) {
+                // The clusters on type 4 showed a half of a digit only (r56jar, 383), BMW's shapes of up to 24 corners whole:
+                // a digit there in pieces of 10 corners at most, each starting with the last segment of the one before
+                if (g_slowOnly && g_6wa) {
+                    for (size_t a = 0; a + 1 < run.size(); a += 3)
+                        polyline(carrow::ribbon(std::vector<carrow::V>(run.begin() + (a ? a - 1 : 0), run.begin() + std::min(run.size(), a + 4)), half));
+                } else if (run.size() >= 2) polyline(carrow::ribbon(run, half));
+                run.clear();
+            }
             else run.push_back(carrow::mk(gx + p[2 * i] * sc, gy + p[2 * i + 1] * sc));
     }
 }
@@ -2051,6 +2161,7 @@ struct Screen {
         begin(a); go((size_t)-1);
         visible(front, true); visible(other(front), false);
         hudSubs(true);                               // on where the gauge was first seen on a car
+        pairShown(kF15Hud.dec, kF15Hud.dec, false); pairShown(kF15Hud.lane, kF15Hud.lane, false);   // their black boxes
         write(textsOf(guides), true);
         visible(kF15Hud.area, true);
         shown = true; freshAt = movedAt = t;
@@ -2129,7 +2240,7 @@ struct Screen {
         w.unit = d.unit;
         int type; unsigned out;
         gv::fromAa(route.type, route.hasAngle, route.angle, type, out);
-        w.bar = gv::phase(route.dist, type == 3) >= 3 && type != 3 ? gvBar(route.dist) : 255;   // BMW's bar, full before MAIN
+        w.bar = gv::phase(route.dist, type == 3) >= 3 && type != 3 ? gvBar(route.dist) : -1;   // BMW's bar, hidden before MAIN
         return w;
     }
     // all: also what is there already
@@ -2138,8 +2249,9 @@ struct Screen {
         if (turned || w.street != texts.street) hudText(kF15Hud.street, ctext::fitStreet(ctext::codePoints(w.street), 22));
         if (turned || w.dist != texts.dist) { hudNumber(kF15Hud.dist, w.dist); if (turned || w.dist.empty() != texts.dist.empty()) visible(kF15Hud.dist, !w.dist.empty()); }
         if (turned || w.unit != texts.unit) { hudNumber(kF15Hud.unit, w.unit); if (turned || w.unit.empty() != texts.unit.empty()) visible(kF15Hud.unit, !w.unit.empty()); }
-        if (w.on && (turned || w.bar != texts.bar)) bar(w.bar, kF15Hud.bar);
-        if (turned) { visible(kF15Hud.street, w.on); visible(kF15Hud.bar, w.on); }
+        if (w.bar >= 0 && (turned || w.bar != texts.bar)) bar(w.bar, kF15Hud.bar);
+        if (turned || (w.bar >= 0) != (texts.bar >= 0)) visible(kF15Hud.bar, w.bar >= 0);
+        if (turned) visible(kF15Hud.street, w.on);
         if (turned && w.on != g_guidanceSent && (g_guidanceSent || guidanceWanted(false))) { if (w.on) guidanceActive(true); else guidanceOver(); }
         texts = w;
     }
@@ -2404,16 +2516,16 @@ int main(int argc, char** argv) {
     gauge.start(g_6wa);
     Screen screen(gauge.car, gauge.scale);
     const long long t0 = nowMs();
-    bool shown = false, barShown = false;
+    bool shown = false, barShown = false, barRanged = false;
     unsigned cur6waBuf = layout.drawB;   // 6WA: next draw goes into the other buffer, then 20E swaps to it
     int drawn = -1000, drawnExit = 0, drawnLimit = 0, drawnWhere = 0, hudLimit = 0; long long drawnAngle = -999; std::string drawnExits, drawnLanes; int drawnExitNo = 0;
     bool drawnAlert = false, hudAlert = false;
     unsigned drawnTune = 0;
     std::string shownStreet = "\x01", shownHudStreet, shown6waStreet = "\x01", shownDist = "\x01", shownUnit = "\x01", shownShield, shownHudShield;
-    int lastBar = -1; unsigned lastBmw = 0;
+    int lastBar = -1; unsigned lastBmw = 0, lastTexts = 0; long long textsAt = 0;
     // BMW's own shapes: the view kind drawn (gv::kFar ...), the HUD's guiding step sent, when the destination was reached,
     // the 6WA's arrow and lane pairs' shown buffers
-    int drawnKind = gv::kFar, hudStep = 0; long long arrivedAt = 0; unsigned curDec = 0, curLane = 0;
+    int drawnKind = gv::kFar, hudStep = 0; long long arrivedAt = 0; unsigned curLane = 0;
     long long linkAt = 0; g_linkChanged = 0;   // the network's last change; the start's own left out
     uint16_t drawnAt = g_kombi;                // where what we drew went
     if (g_6wa && !colourHud && g_probeFktHasC01) mostGet(g_kombi, kFb, 0xC01);   // where the guidance shows now
@@ -2450,11 +2562,12 @@ int main(int argc, char** argv) {
                 }
                 last = now;
                 // a 6WB in a car coded for a 6WA (a retrofit, discussions 156 and 301): from here on as with cluster-6wa. A
-                // head-up display that answers (asked for 10 s) shows our guidance already: left as it is
-                if (!forceCluster && !g_6wa && g_has17 && !g_hudDev && t - t0 > 12000 && access(kCoded6wa, F_OK) == 0) {
+                // head-up display that answers (asked for 10 s) with a size of its own shows our guidance already: left as it
+                // is, and so is one set in hud.on (never asked for: g_hudFound)
+                if (!forceCluster && !g_6wa && g_has17 && (!g_hudDev || (g_hudFound && g_hudSame)) && t - t0 > 12000 && access(kCoded6wa, F_OK) == 0) {
                     printf("%9.3f [cluster] a 6WB, but iDrive is coded for a 6WA: the arrows into 0x05 / 0x06\n", t / 1000.0);
                     if (shown) visible(kArea, false);
-                    g_6wa = g_small6wa = true; g_hudProbe = 0; shown = false;
+                    g_6wa = g_small6wa = true; g_hudProbe = 0; g_hudDev = 0; shown = false;
                     g_gv[0].ok = false; gvLoad(); readTune();   // that navigation's own views
                     mostGet(g_kombi, kFb, 0xC01);
                 }
@@ -2526,22 +2639,27 @@ int main(int argc, char** argv) {
         }
         // The same cluster refused area 0x15 with an ErrorAck at one start and answered 286 x 150 at the next (denisvmedia's
         // F10, two starts 10 minutes apart, discussion 102): asked again while a phone session runs, every 5 s for a minute,
-        // then every 30 s; a 286 x 150 switches to the colour layout, also during a route. The M gauge needs no phone: asked
-        // with the engine running too
-        if (ask15 && !bmw) {
+        // then every 30 s; a 286 x 150 switches to the colour layout, also during a route. Forced to 6WA, area 0x17 too: r56jar's
+        // F11 refused it at one start and answered at another (discussion 383), and only its answer tells that the arrows go into
+        // 0x05 / 0x06 (below). In turns, never both at once: an Error (F) does not say which area it is about
+        // The M gauge needs no phone: asked with the engine running too
+        const bool ask17 = cdetect::ask17(forceCluster == 1, g_has17, colourHud, g_listStart);
+        if ((ask15 || ask17) && !bmw) {
             static int asked = 0; static long long next = 0;
-            if (g_probe15 == 1) {
+            if (ask15 && g_probe15 == 1) {
                 printf("%9.3f [cluster] area 0x15: 286 x 150 now (asked again %d times), the colour HUD layout from here on\n", t / 1000.0, asked);
                 if (shown) { hide6wa(layout); visible(layout.area, false); }
                 layout = kF15Hud; colourHud = true;
                 ask15 = false; shown = false;
-            } else if (g_probe15 == 0 && !g_probe15Later) {
+            } else if (ask15 && g_probe15 == 0 && !g_probe15Later) {
                 printf("%9.3f [cluster] area 0x15: another size, the plain layout stays\n", t / 1000.0);
                 ask15 = false;
             } else if (t >= next && (demo || liveDemo || aaRunning() || (gauge.on && gauge.car.turning(t)))) {
-                next = t + (++asked <= 12 ? 5000 : 30000);
-                std::vector<uint8_t> q; put16(q, 0x15); q.push_back(1);
-                g_probe15 = -2;
+                const bool now17 = ask17 && (!ask15 || asked % 2 == 1);
+                next = t + (++asked <= (ask15 && ask17 ? 24 : 12) ? 5000 : 30000);
+                std::vector<uint8_t> q; put16(q, now17 ? kArea : 0x15); q.push_back(1);
+                g_asked17 = now17;
+                if (!now17) g_probe15 = -2;
                 send(0xC04, q);
                 if (!g_probeFktDone) mostGet(g_kombi, kFb, 0x000);
             }
@@ -2572,7 +2690,11 @@ int main(int argc, char** argv) {
         // moment)
         if (g_6wa) {
             static int state = -1; static bool small = false; static long long at = 0;
-            const int now = g_state6wa; const bool hud = cdetect::hudSized(g_navW, g_navH);
+            if (g_askState) {   // a car that does not send the word by itself (mecombat's F33): asked for after a move
+                g_askState = 0;
+                if (!colourHud && g_probeFktHasC01) mostGet(g_kombi, kFb, 0xC01);
+            }
+            const int now = place6wa(); const bool hud = guidanceOnHud();
             if (now != state || hud != small) {
                 if (state != -1 || hud != small) at = t + 300;
                 state = now; small = hud;
@@ -2595,6 +2717,10 @@ int main(int argc, char** argv) {
         }
         if (screen.on) {   // the colour HUD with the M gauge: this one draws all of it, the code below nothing
             if (linkAt && t - linkAt >= 3000) { linkAt = 0; screen.forget(); }
+            if (g_notNowAt && !g_slowOnly) {   // refused on type 0, as for the guidance below
+                printf("%9.3f [gauge] refused (41): from here on transmission type 4\n", t / 1000.0);
+                g_slowOnly = true; screen.forget();
+            }
             screen.turn(t, want, n, bmw);
             sceneFlush(nowMs());
             usleep(100000);
@@ -2602,6 +2728,10 @@ int main(int argc, char** argv) {
         }
         if (!want && linkAt && t - linkAt >= 3000) { linkAt = 0; gauge.shown = false; }   // the gauge as well
         gauge.step(t, !want && !shown, bmw);   // before the guidance's show: the gauge goes first
+        if (g_has17 && !g_6wa) {   // a 6WB: how large the top line's picture must be (alexwafer's showed it in stripes, issue 249)
+            static bool asked = false;
+            if (!asked) { asked = true; std::vector<uint8_t> q; put16(q, kIconA); q.push_back(1); sendTo(g_kombi, 0, 0xC04, q, 4, true); }
+        }
         if (g_hudProbe) {   // asked at the start, 3 s and 10 s later; an answer: the mirror on, everything drawn again
             static int asked = 0; static long long next = 0;
             if (g_hudFound) {
@@ -2661,6 +2791,19 @@ int main(int argc, char** argv) {
                 lastReport = t; lastAcks = g_hudAcks; lastErrs = g_hudErrs;
             }
         }
+        // Refused on type 0: on type 4 from here on, everything again. And once more 9 s after the last refusal: BMW's
+        // navigation hears of them too and puts its own values back some 7 s later, the area hidden (336's log)
+        {
+            static long long later = 0, handled = 0;
+            const long long no = g_notNowAt;
+            if (no != handled && (t - no >= 100 || !g_slowOnly)) {   // also the ones on their way while the word came
+                printf("%9.3f [cluster] refused (41): from here on transmission type 4, everything drawn again\n", t / 1000.0);
+                g_slowOnly = true; shown = gauge.shown = false; handled = no; later = no + 9000;
+            } else if (later && t >= later) {
+                later = 0;
+                if (shown && !bmw) { printf("%9.3f [cluster] everything drawn once more\n", t / 1000.0); shown = false; }
+            }
+        }
         const bool first = want && !shown;
         if (want && !shown) {
             printf("%9.3f [cluster] show (%s navigation active)\n", nowMs() / 1000.0, g_6wa ? "6WA" : "6WB");
@@ -2669,7 +2812,11 @@ int main(int argc, char** argv) {
                 if (guidanceWanted(!colourHud)) guidanceActive(true);
                 clear6wa(layout);
                 visible(layout.area, true); visible(layout.dist, true); visible(layout.unit, true);   // 0x01 gates the HUD too
-                if (layout.street) { visible(layout.street, true); hudSubs(true); }
+                if (layout.street) {
+                    visible(layout.street, true); hudSubs(true);
+                    pairShown(layout.dec, layout.dec, false); pairShown(layout.lane, layout.lane, false);
+                    visible(layout.bar, false);   // until 320 m (below)
+                }
                 if (FILE* f = fopen(k6waHud05Flag, "r")) {
                     double s = 0, cx = 0, cy = 0;
                     g_hudScale = 0.63; g_hudCx = 60; g_hudCy = 51;   // an empty file, as before
@@ -2678,14 +2825,15 @@ int main(int argc, char** argv) {
                     g_hud05 = true;
                 } else {   // without the file: when the cluster says that the guidance shows on the HUD
                     const bool was = g_hud05;
-                    g_hud05 = !colourHud && cdetect::hudSized(g_navW, g_navH);
+                    g_hud05 = !colourHud && guidanceOnHud();
                     g_hudScale = kHudFoundScale; g_hudCx = kHudFoundCx; g_hudCy = kHudFoundCy;
-                    if (g_hud05 != was) printf("[cluster] 6WA picture at the %s size\n", g_hud05 ? "HUD's" : "cluster's");
+                    if (g_hud05 != was) printf("[cluster] 6WA picture at the %s size (word %04X, area %d x %d)\n", g_hud05 ? "HUD's" : "cluster's",
+                                                (unsigned)(place6wa() & 0xFFFF), g_navW, g_navH);
                 }
                 g_refused = 0;
                 // a plain 6WA: BMW's pictures' whole field 0x09 / 0x0A (above), the small pair left empty
                 g_plain6wa = !colourHud;
-                g_wide6wa = g_plain6wa && !g_hud05 && !g_small6wa;
+                g_wide6wa = g_plain6wa && !g_hud05 && !g_small6wa && !cdetect::besideHud(place6wa());
                 // the small pair hidden too: it lies over the big one, and once swapped in it stayed on, its right edge
                 // (about x 190 of 0x09) shading our sign there (car 2026-12-18, also with the cluster's bar never used)
                 if (g_wide6wa) { clearInst(k6waWideA); clearInst(k6waWideB); visible(layout.drawA, false); visible(layout.drawB, false); }
@@ -2701,7 +2849,7 @@ int main(int argc, char** argv) {
                     }
                 if (!layout.street) { text(k6waStreet, ""); visible(k6waStreet, true); }
                 shown6waStreet = "\x01";
-                cur6waBuf = g_wide6wa ? k6waWideB : layout.drawB; curDec = layout.dec + 1; curLane = layout.lane + 1;
+                cur6waBuf = g_wide6wa ? k6waWideB : layout.drawB; curLane = layout.lane + 1;
             } else {
                 visible(kOther, false); clearInst(kDraw);
                 visible(kLanesAlt, false); clearInst(kLanes);
@@ -2716,9 +2864,16 @@ int main(int argc, char** argv) {
                 // layout comes with BMW's guiding step, sent with the frames (below)
                 if (g_hudDev) { OneTerminal hud(true); visible(kIconA, false); visible(kIconB, false); }
             }
-            shown = true; drawn = -1000; lastBar = -1; barShown = false; drawnLanes = "\x01";
+            shown = true; drawn = -1000; lastBar = -1; barShown = barRanged = false; drawnLanes = "\x01";
             drawnKind = gv::kFar; hudStep = 0; arrivedAt = 0;
             shownStreet = shownHudStreet = shownDist = shownUnit = "\x01"; shownShield.clear(); shownHudShield.clear();
+        }
+        // BMW's navigation wrote over our texts: ours again, at most every 2 s (on type 4 they wait in a queue as it is)
+        if (g_6wa && !layout.street && g_bmwTexts != lastTexts && t - textsAt >= 2000) {
+            static int said = 0;
+            if (want && shown && said < 20) { ++said; printf("%9.3f [cluster] BMW's navigation wrote over our texts: sent again\n", t / 1000.0); }
+            lastTexts = g_bmwTexts; textsAt = t;
+            shown6waStreet = shownDist = shownUnit = "\x01";
         }
         if (want && shown) {
             const int big = n.type;                       // the current step, always (bar = its distance)
@@ -2746,8 +2901,11 @@ int main(int argc, char** argv) {
             const ctext::Distance d = distanceOf(n);
             if (g_6wa) {
                 const std::string& laneText = n.lanes;
-                const int limit = where ? n.speedLimit : 0;   // the demo's 50 too, with the flag
-                const bool alert = n.alert;
+                // No sign and alert on the clusters on type 4: their small area ends at about x 168, in the middle of our sign
+                // (r56jar, 383), and has no room for them beside the arrow
+                const bool slowSmall = g_slowOnly && g_plain6wa && !g_wide6wa && !g_hud05;
+                const int limit = where && !slowSmall ? n.speedLimit : 0;   // the demo's 50 too, with the flag
+                const bool alert = n.alert && !slowSmall;
                 // the badges where the word puts them: with hud-6wa-05 and on the colour HUD these buffers are a HUD's
                 const bool here = (where & (g_hud05 || colourHud ? kSpeedHud : kSpeedCluster)) != 0;
                 const bool changed = big != drawn || ang != drawnAngle || n.exits != drawnExits || exitNumber != drawnExit || laneText != drawnLanes ||
@@ -2769,7 +2927,7 @@ int main(int argc, char** argv) {
                         paletteSquares(nextBuf);
                         printf("[cluster] colour test: 0x00..0x1F, 8 a row from the top left\n");
                     } else {
-                        gv::Items v, a, numberOn;   // numberOn: the far view's small symbol, or the near view's items
+                        gv::Items v, numberOn;   // numberOn: the far view's small symbol, or the near view's items
                         bool ringNumber = false;    // a near roundabout: our ring, the number in its middle (ownRing)
                         if (flag) {
                             // the flag's box: BMW's arrows' (x 48..124, y 37..107), in the plain layout 20 px nearer the
@@ -2781,25 +2939,32 @@ int main(int argc, char** argv) {
                         } else if (unknown) {
                         } else if (kind == gv::kFar) {
                             v = gvCompass(g_gv[0]);
-                            const gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
-                            v.insert(v.end(), s.begin(), s.end());
+                            gv::Items s = gvSymbolOf(g_gv[0], big, n.hasAngle, n.angle);
                             numberOn = s;
-                        } else {   // a near view: its guiding arrow in its own pair where that is known; a roundabout's
-                            // without it, its ring with the exit number in the middle (owner 2026-12-19)
+                            if (colourHud && isRoundabout(big) && !s.empty()) {   // a 6WA-full: our pieces in its place
+                                size_t disc = 0;   // BMW's white disc: 26 wide at 88,17, a few px under the area's top
+                                for (size_t i = 0; i < s.size(); ++i)
+                                    if (s[i].kind == gv::kCircle && (s[disc].kind != gv::kCircle || s[i].size > s[disc].size)) disc = i;
+                                if (s[disc].kind == gv::kCircle)
+                                    s = ringPieces(cwRing(big), s[disc].p[0].x, s[disc].p[0].y, s[disc].size / 2.0, 5);
+                            }
+                            v.insert(v.end(), s.begin(), s.end());
+                        } else {   // a near view: its guiding arrow and its icon together (pairShown); a roundabout's
+                            // without the arrow, its ring with the exit number in the middle (owner 2026-12-19)
                             const gv::Display& d = g_gvNear[0][kind];
                             const gv::Items w = gvNearItems(d, btype, bout, d3);
                             // Not when the roundabout comes with its way out and no number (Waze's picture of a ring
                             // with its arrow, cp_alt_card.h's R<angle>): BMW's near view whole, its arrow through
                             // the ring to that exit (owner 2026-12-23)
-                            const bool ringOnly = isRoundabout(big) && g_plain6wa && !(n.hasAngle && n.exitNo <= 0);
+                            const bool ringOnly = isRoundabout(big) && !(n.hasAngle && n.exitNo <= 0);
                             for (size_t i = 0; i < w.size(); ++i) {
                                 const bool arrowPart = gv::guidingArrow(w[i], d.view);
                                 if (ringOnly && arrowPart) continue;
-                                (layout.dec && arrowPart ? a : v).push_back(w[i]);
+                                v.push_back(w[i]);
                             }
                             numberOn = w;
                             if (ringOnly) {   // our own roundabout instead (ownRing)
-                                v = ownRing(big == 32 || big == 33 || big == 43 || big == 44);
+                                v = colourHud ? ringPieces(cwRing(big), kFullRingX, kFullRingY, kFullRingR, 9) : ownRing(cwRing(big));
                                 ringNumber = true;
                             }
                         }
@@ -2807,7 +2972,10 @@ int main(int argc, char** argv) {
                         // roundabout, in the middle of the near view's ring (user 2026-12-18; the near view without its
                         // arrow since 2026-12-19)
                         gv::NumberAt at = { 0, 0, 0, false };
-                        if (ringNumber) { at.x = kOwnRingX; at.y = kOwnRingY; at.h = 26; at.centred = true; }
+                        if (ringNumber) {
+                            at.x = colourHud ? kFullRingX : kOwnRingX; at.y = colourHud ? kFullRingY : kOwnRingY;
+                            at.h = colourHud ? 23 : 26; at.centred = true;
+                        }
                         const bool numberHere = n.exitNo > 0 && n.exitNo < 100 && isRoundabout(big) &&
                                                 (ringNumber || ((kind == gv::kFar || kind == gv::kLg) &&
                                                                 gv::exitNumberAt(numberOn, kind == gv::kFar, at)));
@@ -2817,10 +2985,13 @@ int main(int argc, char** argv) {
                             v.insert(v.end(), l.begin(), l.end());
                         }
                         g_xf = g_hud05;   // hud-6wa-05: the same picture at the HUD's size
+                        g_lower = slowSmall && kind == gv::kFar && !flag ? kSlowLower : 0;
                         gvDraw(nextBuf, v, laneFrom);
-                        // the colour layout: the near view's guiding arrow and the lane row in their own pairs
-                        if (layout.dec && (kind != gv::kFar || drawnKind != gv::kFar)) gvPair(layout.dec, curDec, a);
-                        if (layout.lane) gvPair(layout.lane, curLane, gvLaneItems(g_gv[0], lanes));
+                        // the colour layout: the lane row in its own pair
+                        if (layout.lane) {
+                            const gv::Items row = gvLaneItems(g_gv[0], lanes);
+                            gvPair(layout.lane, curLane, row); pairShown(layout.lane, curLane, !row.empty());
+                        }
                         // where the frame lies, to see whether it meets our sign or the lane row: logged when it changes
                         int bx0 = 9999, by0 = 9999, bx1 = -9999, by1 = -9999;
                         for (size_t i = 0; i < v.size(); ++i)
@@ -2849,12 +3020,13 @@ int main(int argc, char** argv) {
                                 printf("[cluster] exit number %d at %.0f,%.0f (%s)\n", n.exitNo, at.x, at.y,
                                        at.centred ? "in the ring" : "beside the symbol");
                             }
+                            g_lower = 0;
                             g_xf = false;   // the badges' places are the HUD's own with hud-6wa-05 (kOnMirror)
                             badges(g_hud05 ? kOnMirror : colourHud ? kOnColourHud : kOn6waWide, here ? limit : 0,
                                    here && alert);
                             g_inst = kDraw;
                         }
-                        g_xf = false;
+                        g_xf = false; g_lower = 0;
                     }
                     swapInst(cur6waBuf, nextBuf);
                     if (g_wide6wa) { visible(nextBuf, true); visible(cur6waBuf, false); }   // the swap alone not tried on this pair
@@ -2884,6 +3056,7 @@ int main(int argc, char** argv) {
                 if (plain6waBar()) {   // BMW's bar 0x16 as on the 6WB: from its MAIN point (gvBar), hidden before it and at a destination
                     if (ph >= 3 && btype != 3) {
                         const int v = gvBar(n.dist);
+                        if (g_slowOnly && !barRanged) { barRange(k6waWideBar); barRanged = true; }   // once each time we show up
                         if (v != lastBar) { bar(v, k6waWideBar); lastBar = v; }
                         if (!barShown) { visible(k6waWideBar, true); barShown = true; }
                     } else if (barShown) { visible(k6waWideBar, false); barShown = false; lastBar = -1; }
@@ -2892,9 +3065,11 @@ int main(int argc, char** argv) {
                     const std::string street = ctext::street(topText, k6waStreetCols);
                     if (street != shown6waStreet) { streetText(k6waStreet, street); shown6waStreet = street; }
                 }
-                if (layout.bar) {   // the colour layout: BMW's bar (gvBar), full before MAIN, as the bar's
-                    const int v = ph >= 3 && btype != 3 ? gvBar(n.dist) : 255;   // 0x13 stays visible for the texts (kHudSubs)
-                    if (v != lastBar) { bar(v, layout.bar); lastBar = v; }
+                if (layout.bar) {   // the colour layout: BMW's bar (gvBar), hidden before MAIN as BMW hides it (KontraCity, 102).
+                    // Empty its frame still showed; the texts stay without it (F10, F11, F25, and an F10 with a HUD: 102, 341)
+                    const bool on = ph >= 3 && btype != 3;
+                    if (on && gvBar(n.dist) != lastBar) { lastBar = gvBar(n.dist); bar(lastBar, layout.bar); }
+                    if (on != barShown) { visible(layout.bar, on); barShown = on; }
                 }
             } else {
                 // the arrow is redrawn only when it changes: a new lane row alone used to clear and redraw it too. The
@@ -2970,7 +3145,7 @@ int main(int argc, char** argv) {
                 const int limit = cl ? n.speedLimit : 0; const bool alert = cl && n.alert;
                 {   // with bitmaps (hud.on) the HUD gets its own picture, at its own size (below)
                     const bool hud = g_outHud; g_outHud = hud && !g_hudBitmaps;
-                    topPicture("cluster", shownShield, sh, limit, alert, kIconW, kIconH);
+                    topPicture("cluster", shownShield, sh, limit, alert, g_iconW, g_iconH);
                     g_outHud = hud;
                 }
                 if (g_hudBitmaps) { OneTerminal hud(true); topPicture("hud", shownHudShield, sh, hl, ha, g_hudIconW, g_hudIconH); }

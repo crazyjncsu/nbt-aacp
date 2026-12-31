@@ -75,8 +75,10 @@ inline Str json(char running) {
         if (rows.empty()) texts += item(texts, deviceEmpty[i], web::Json::quote(kNoEntries));   // the page shows that line then
     }
     values += item(values, kGainAction, web::num((long long)(kGainMin + choiceGet(kGain) * kGainStep)));
+    values += item(values, kDuckAction, web::num((long long)(kDuckMin + choiceGet(kDuck) * kDuckStep)));
     values += item(values, kDpiAction, web::num((long long)(kDpiMin + choiceGet(dpiChoice()) * kDpiStep)));
     gauges += item(gauges, kGainAction, "[" + web::Json::quote(kGain.name) + ",\" dB\"]");
+    gauges += item(gauges, kDuckAction, "[" + web::Json::quote(kDuck.name) + ",\" %\"]");
     gauges += item(gauges, kDpiAction, "[" + web::Json::quote(kDpi.name) + ",\"\"]");
     for (size_t i = 0; i < sizeof(kButtons) / sizeof(kButtons[0]); ++i) buttons += item(buttons, kButtons[i].action, web::Json::quote(kButtons[i].does));
     for (size_t i = 0; i < sizeof(kNotHere) / sizeof(kNotHere[0]); ++i) grey += (grey.empty() ? "" : ",") + web::num((long long)kNotHere[i]);
@@ -127,6 +129,10 @@ inline Did act(unsigned action, int value, bool live, char running) {
         const int i = gaugeStep(value, kGainMin, kGainStep, kGain.n);
         if (live) writeGainLive(i);
         else { choiceSet(kGain, i); ramFile(kGainLive, false); }
+        return kDone;
+    }
+    if (action == kDuckAction) {
+        if (!live) choiceSet(kDuck, gaugeStep(value, kDuckMin, kDuckStep, kDuck.n));
         return kDone;
     }
     if (action == kDpiAction) {

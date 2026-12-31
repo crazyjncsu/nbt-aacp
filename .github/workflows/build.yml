@@ -131,7 +131,7 @@ jobs:
               raise SystemExit("Unexpected payload layout")
           out = Path("dist-nbt")
           out.mkdir()
-          for name in ("nbt_aa_installer.py", "requirements.txt", "README.md", "build_mac.sh", "test_installer_guard.py"):
+          for name in ("nbt_aa_installer.py", "nbt_ssh_unlock.py", "requirements.txt", "README.md", "build_mac.sh", "test_installer_guard.py"):
               shutil.copyfile(src / name, out / name)
           for name in ("NOTICE.md", "LICENSE", "LICENSE-GPL-3.0.txt"):
               shutil.copyfile(name, out / name)

@@ -37,14 +37,24 @@ static void blank(int bar)
         memset(g_y + 134 * AC_W, 69, (AC_H - 134) * AC_W);
 }
 
+static int g_bold;   /* the letters drawn a weight bolder, as a phone set to Bold Text does */
+
+static const struct act* weight(int n)
+{
+    ac.bold = g_bold;
+    const struct act* t = ac_bold(n, 1);
+    ac.bold = 0;
+    return t;
+}
+
 static const struct act* find(int kind, const char* label)
 {
     for (int i = 0; i < AC_NTPL; ++i)
         if (ac_tpl[i].kind == kind && !strcmp(ac_tpl[i].label, label) && !ac_tpl[i].src)
-            return &ac_tpl[i];
+            return weight(i);
     for (int i = 0; i < AC_NTPL; ++i)
         if (ac_tpl[i].kind == kind && !strcmp(ac_tpl[i].label, label))
-            return &ac_tpl[i];
+            return weight(i);
     return 0;
 }
 
@@ -105,8 +115,8 @@ static int text(int kind, const char* s, int x, int base, int level)
         }
         if (*s == 'i' && kind == ACT_STREET) {
             draw(find(kind, "STEM"), x, base - 14, level);
-            mark(0x87, last_x = x, last_w = 4, last_h = 15, base, level);
-            x += 4 + 2;
+            mark(0x87, last_x = x, last_w = g_bold ? 6 : 4, last_h = 15, base, level);
+            x += last_w + 2;
             continue;
         }
         if (*s == ' ') {
@@ -125,7 +135,7 @@ static int text(int kind, const char* s, int x, int base, int level)
         if (t && *s == 'l')
             for (int i = 0; i < AC_NTPL; ++i)
                 if (ac_tpl[i].kind == ACT_STREET && !strcmp(ac_tpl[i].label, "STEM") && ac_tpl[i].h >= 21)
-                    t = &ac_tpl[i];
+                    t = weight(i);
         if (!t) {
             printf("no template %s\n", one);
             continue;
@@ -138,6 +148,199 @@ static int text(int kind, const char* s, int x, int base, int level)
         x += t->w + 2;
     }
     return x;
+}
+
+static void block(int x, int y, int w, int h)
+{
+    for (int yy = 0; yy < h; ++yy)
+        memset(g_y + (y + yy) * AC_W + x, 255, (size_t)w);
+}
+
+/* a street letter's template enlarged to height h on the row bottom: the distance's letters no recording has (f, y) or has
+ * only smaller (t, d) */
+static int enlarged(const char* label, int x, int bottom, int h)
+{
+    const struct act* t = find(ACT_STREET, label);
+    const int w = (t->w * h + t->h / 2) / t->h;
+    for (int yy = 0; yy < h; ++yy)
+        for (int xx = 0; xx < w; ++xx) {
+            const int fy = yy * (t->h - 1) * 16 / (h - 1), fx = xx * (t->w - 1) * 16 / (w - 1);   /* sixteenths */
+            int a = 0;
+            for (int k = 0; k < 4; ++k)
+                a += ac_at(t, fx / 16 + (k & 1), fy / 16 + (k >> 1)) * (k & 1 ? fx % 16 : 16 - fx % 16) * (k >> 1 ? fy % 16 : 16 - fy % 16);
+            uint8_t* p = &g_y[(bottom - h + 1 + yy) * AC_W + x + xx];
+            *p = (uint8_t)(*p + (255 - *p) * (a / 256) / 255);
+        }
+    return x + w + 2;
+}
+
+/* a distance as the iPhone writes it in English: a point in the number, and miles, feet or yards */
+static void test_units(void)
+{
+    static const struct { const char *num, *unit; int no; long metres; } c[] = {
+        {"1.2", "km", 3, 1200}, {"0.3", "mi", 5, 483}, {"0,3", "mi", 5, 483}, {"1.2", "mi", 5, 1931}, {"14", "mi", 5, 22531},
+        {"500", "ft", 6, 152}, {"50", "ft", 6, 15}, {"100", "yd", 7, 91}, {"380", "m", 1, 380}, {"2.5", "miles", 5, 4023},
+        {"12", "min", 0, 0} };
+    for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); ++i) {
+        struct ac_result r;
+        char what[200], one[2] = {0, 0};
+        int x = 106;
+        blank(0);
+        draw(find(ACT_ICON, "T8"), 36, 54, 255);
+        for (const char* s = c[i].num; *s; ++s)
+            if (*s == '.') {
+                block(x, 88, 5, 5);
+                x += 7;
+            } else {
+                one[0] = *s;
+                x = text(ACT_DIST, one, x, 92, 255);
+            }
+        x += 7;
+        if (!strncmp(c[i].unit, "mi", 2)) {
+            x = text(ACT_DIST, "m", x, 92, 255);
+            block(x + 1, 73, 4, 20);
+            block(x, 65, 6, 5);
+            x += 8;
+            if (c[i].unit[2] == 'n')
+                enlarged("n", x, 92, 20);
+            else if (c[i].unit[2]) {
+                block(x, 65, 4, 28);
+                x = enlarged("e", x + 6, 92, 20);
+                enlarged("s", x, 92, 20);
+            }
+        } else if (c[i].unit[0] == 'f' || c[i].unit[0] == 'y') {
+            const int y = c[i].unit[0] == 'y';
+            x = enlarged(y ? "y" : "f", x, y ? 98 : 92, y ? 26 : 28);
+            enlarged(y ? "d" : "t", x, 92, y ? 28 : 25);
+        } else
+            text(ACT_DIST, c[i].unit, x, 92, 255);
+        text(ACT_STREET, "Bd. Theodor Pallady", 27, 149, 202);
+        const int read = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "\"%s %s\": read %d, '%s' %s, %ld m, '%s'", c[i].num, c[i].unit, read, r.dist_text,
+                 ac_unit_name(r.unit), r.dist_m, r.road);
+        check(what, read == (c[i].no != 0) && r.unit == c[i].no && r.dist_m == c[i].metres &&
+                        (!read || (!strcmp(r.dist_text, c[i].num) && r.type == 8 && !strcmp(r.road, "Bd. Theodor Pallady"))));
+    }
+}
+
+/* a phone set to Bold Text (discussions 443 and 454): the distance a weight bolder, the street too or not */
+static const unsigned char bold_6[] =
+    "\x00\x00\x00\x00\x00\x00\x05\x5e\xad\xcf\xf0\xfd\xee\xd4\xa0\x4f\x07\x00\x00\x01\x00\x00"
+    "\x00\x00\x00\x00\x04\x74\xe7\xff\xff\xff\xff\xff\xff\xff\xff\xff\xe4\x5d\x01\x01\x01\x00"
+    "\x00\x00\x00\x08\xa9\xff\xff\xff\xff\xfe\xff\xff\xfe\xff\xff\xff\xff\xfd\xb4\x09\x01\x00"
+    "\x00\x02\x07\xc1\xfe\xfe\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xc0\x08\x00"
+    "\x02\x00\x7b\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xfe\x83\x00"
+    "\x00\x23\xf7\xfe\xfe\xff\xfe\xff\xfe\xfb\xbe\xa3\xc9\xff\xfe\xff\xff\xfe\xfe\xff\xf8\x1f"
+    "\x01\xa3\xff\xfe\xff\xff\xff\xff\xf6\x36\x01\x01\x01\x4c\xf8\xff\xfe\xff\xfe\xff\xfe\x6f"
+    "\x05\xee\xfe\xff\xfe\xff\xff\xff\x7b\x01\x00\x00\x00\x02\x5a\x90\x90\x91\x8f\x91\x91\x61"
+    "\x45\xff\xff\xff\xff\xff\xfe\xdd\x08\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x02"
+    "\x8c\xfe\xfe\xff\xff\xff\xff\x9a\x01\x02\x1a\x5c\x84\xac\xa9\x8d\x5b\x0a\x00\x00\x00\x00"
+    "\xab\xff\xff\xff\xff\xff\xff\x6e\x05\x6c\xf2\xff\xff\xff\xff\xfe\xff\xee\x7b\x03\x00\x02"
+    "\xc0\xff\xff\xfe\xff\xff\xfd\x43\x92\xfd\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xb6\x06\x00"
+    "\xd6\xff\xff\xff\xff\xff\xff\x80\xfe\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\x90\x01"
+    "\xe0\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xfe\xff\xfe\x2e"
+    "\xc0\xff\xfe\xff\xff\xff\xff\xff\xff\xe2\x8d\x63\x93\xe4\xff\xff\xff\xff\xff\xff\xff\x92"
+    "\x9c\xff\xff\xff\xff\xff\xff\xff\xca\x14\x00\x01\x00\x1d\xd7\xff\xff\xff\xff\xff\xfc\xda"
+    "\x79\xff\xff\xff\xff\xff\xff\xfe\x45\x01\x00\x00\x00\x00\x56\xff\xff\xff\xff\xff\xfe\xf5"
+    "\x57\xfe\xfe\xff\xff\xff\xff\xfc\x09\x01\x01\x00\x01\x00\x19\xff\xff\xff\xff\xfe\xfe\xff"
+    "\x33\xfe\xfe\xff\xff\xff\xff\xfe\x32\x00\x01\x00\x00\x02\x3e\xff\xff\xff\xff\xff\xfe\xec"
+    "\x04\xd1\xff\xff\xff\xfe\xfe\xff\x96\x01\x00\x01\x00\x02\xa1\xff\xff\xff\xfe\xff\xff\xca"
+    "\x01\x4c\xfe\xff\xff\xff\xff\xff\xfe\x95\x2a\x02\x2f\x9f\xfe\xff\xff\xfe\xfe\xff\xff\x7c"
+    "\x00\x00\xc3\xfe\xff\xff\xff\xff\xfe\xff\xff\xf9\xfe\xfe\xff\xff\xff\xfe\xfd\xff\xf5\x15"
+    "\x01\x02\x3a\xfd\xfe\xff\xff\xff\xfe\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xfe\x77\x00"
+    "\x00\x00\x01\x7c\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\x9d\x00\x01"
+    "\x01\x00\x01\x01\x69\xf6\xfd\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\xf9\x81\x04\x00\x00"
+    "\x00\x00\x00\x00\x00\x20\xaa\xf8\xff\xff\xff\xff\xff\xff\xff\xf8\xae\x34\x00\x01\x00\x00"
+    "\x00\x00\x00\x00\x01\x00\x01\x0f\x55\x87\x9f\xae\x9a\x80\x5b\x11\x00\x00\x01\x00\x00\x00";
+static const unsigned char bold_0[] =
+    "\x00\x00\x00\x01\x01\x00\x0a\x65\xb4\xd5\xf4\xfd\xe7\xc7\x9d\x37\x00\x00\x01\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x03\x7e\xea\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xc4\x39\x00\x00\x00\x00\x00"
+    "\x00\x01\x00\x0b\xb3\xff\xfe\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfa\x58\x00\x00\x00\x00"
+    "\x00\x01\x09\xc7\xfe\xfe\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xfe\x66\x00\x00\x00"
+    "\x01\x02\x82\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xfe\xff\xf4\x1f\x00\x00"
+    "\x01\x28\xf9\xff\xff\xff\xff\xff\xfe\xfd\xc1\xa2\xe0\xff\xff\xff\xff\xff\xff\xfe\xb2\x00\x00"
+    "\x00\xa8\xff\xff\xff\xff\xff\xff\xff\x5a\x01\x00\x0c\xb9\xff\xff\xff\xff\xfe\xff\xfe\x38\x00"
+    "\x06\xf0\xfe\xff\xff\xfe\xff\xff\xa7\x01\x00\x00\x00\x1b\xf7\xff\xff\xff\xfe\xff\xfd\x86\x00"
+    "\x47\xff\xff\xff\xff\xff\xfe\xff\x43\x00\x00\x01\x00\x01\xae\xff\xff\xff\xff\xff\xff\xd3\x01"
+    "\x8d\xff\xff\xff\xff\xff\xfe\xfe\x0a\x00\x00\x00\x00\x00\x73\xfe\xff\xff\xff\xff\xff\xfe\x1c"
+    "\xaa\xff\xff\xff\xff\xff\xff\xed\x00\x00\x00\x00\x00\x01\x59\xff\xff\xff\xff\xff\xfe\xff\x38"
+    "\xc0\xff\xff\xfe\xff\xff\xff\xd2\x00\x00\x00\x00\x01\x00\x41\xfe\xfe\xff\xff\xff\xff\xff\x4f"
+    "\xd7\xff\xff\xff\xff\xff\xff\xba\x00\x00\x00\x00\x00\x00\x28\xff\xff\xff\xff\xff\xff\xfe\x63"
+    "\xe1\xff\xff\xff\xfe\xff\xff\xab\x00\x00\x00\x00\x00\x00\x1a\xfe\xff\xff\xfe\xff\xff\xff\x72"
+    "\xcd\xff\xfe\xff\xff\xfe\xff\xc3\x00\x00\x00\x00\x00\x00\x31\xff\xff\xff\xfe\xff\xff\xfe\x5c"
+    "\xb6\xfe\xff\xff\xff\xff\xfe\xde\x00\x00\x00\x00\x01\x00\x49\xff\xff\xff\xff\xff\xff\xff\x47"
+    "\xa1\xfe\xff\xff\xff\xff\xff\xf5\x00\x00\x00\x00\x00\x00\x62\xfd\xff\xff\xff\xff\xff\xff\x2f"
+    "\x78\xfe\xff\xff\xff\xfe\xff\xff\x17\x00\x01\x02\x00\x02\x82\xfe\xff\xff\xff\xfe\xff\xf7\x0d"
+    "\x29\xff\xff\xfe\xff\xfe\xff\xfe\x67\x00\x00\x01\x00\x02\xcf\xff\xfe\xff\xfe\xff\xff\xb6\x01"
+    "\x01\xd9\xff\xfe\xff\xff\xff\xff\xd6\x08\x00\x01\x00\x4a\xfe\xff\xff\xff\xff\xfe\xfe\x69\x01"
+    "\x01\x7d\xfd\xfe\xff\xff\xff\xff\xff\xb1\x1e\x04\x4a\xe7\xff\xff\xff\xfe\xfe\xff\xf2\x18\x00"
+    "\x00\x0b\xde\xff\xff\xff\xfe\xff\xff\xff\xff\xfa\xff\xff\xff\xff\xff\xff\xff\xfd\x79\x00\x00"
+    "\x00\x00\x4a\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xd4\x05\x01\x00"
+    "\x00\x00\x01\x76\xfe\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xdf\x26\x01\x00\x00"
+    "\x01\x00\x01\x02\x5b\xf9\xff\xff\xff\xff\xfe\xff\xff\xff\xfe\xff\xff\xce\x19\x00\x00\x00\x00"
+    "\x01\x00\x00\x00\x00\x28\x97\xf4\xfe\xff\xff\xff\xff\xff\xfe\xd6\x68\x09\x00\x01\x01\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x02\x13\x58\x77\x97\xa4\x8a\x6a\x3f\x02\x00\x01\x00\x00\x00\x00\x00";
+static const unsigned char bold_m[] =
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1d\x2e\x0c\x00\x00\x00\x00\x00\x00\x00\x00\x03\x1f\x2c\x10\x02\x00\x00\x00\x00"
+    "\x91\xbd\xbc\xbe\xbd\xbe\xbe\x54\x00\x10\x87\xed\xfe\xff\xff\xd9\x5d\x01\x00\x00\x00\x24\xb0\xef\xff\xff\xfd\xc4\x4d\x00\x02\x00"
+    "\xc0\xff\xff\xff\xff\xff\xfd\x71\x1c\xd3\xff\xfe\xff\xff\xff\xff\xff\xa8\x01\x00\x61\xf5\xfe\xff\xff\xfe\xfe\xfe\xfb\x56\x00\x00"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x74\xb4\xff\xff\xff\xff\xff\xff\xff\xff\xff\x4b\x22\xf6\xff\xff\xfe\xff\xff\xff\xff\xff\xfa\x4e\x00"
+    "\xc1\xff\xff\xff\xff\xfe\xff\xc9\xff\xfe\xff\xff\xfe\xff\xff\xff\xff\xff\xd4\xc0\xff\xff\xfe\xfe\xff\xff\xff\xff\xfe\xff\xed\x06"
+    "\xc2\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xfe\xfe\xff\xfe\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff\xff\xff\xff\xff\xfe\x53"
+    "\xc1\xff\xff\xff\xff\xff\xff\xff\xef\xad\xb7\xf5\xff\xff\xff\xff\xff\xff\xff\xff\xf1\xb0\xb5\xf1\xff\xff\xff\xff\xff\xff\xfe\x7c"
+    "\xc1\xff\xff\xff\xff\xfe\xff\xed\x27\x00\x00\x43\xfa\xff\xff\xff\xfe\xff\xff\xf2\x2f\x00\x00\x36\xf6\xff\xff\xff\xfe\xff\xff\x93"
+    "\xc1\xff\xff\xff\xfe\xff\xff\xa0\x00\x00\x00\x01\xd5\xff\xfe\xff\xff\xff\xff\xb1\x00\x01\x00\x02\xc6\xff\xff\xfe\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xff\x78\x00\x00\x00\x00\xae\xff\xfe\xff\xff\xff\xff\x85\x01\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x71\x00\x00\x00\x00\xad\xff\xff\xff\xff\xff\xff\x85\x01\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xad\xff\xff\xff\xff\xff\xfe\x84\x01\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x72\x00\x00\x00\x00\xad\xff\xff\xff\xff\xff\xfe\x85\x01\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x74\x00\x00\x00\x00\xac\xff\xfe\xff\xff\xff\xff\x84\x00\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xad\xff\xfe\xfe\xff\xff\xff\x84\x00\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xac\xff\xfe\xff\xff\xff\xff\x84\x00\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xac\xff\xff\xff\xff\xff\xfe\x83\x00\x00\x00\x01\x9b\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xad\xff\xff\xff\xff\xff\xfe\x84\x01\x00\x00\x01\x9a\xff\xff\xff\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xac\xfe\xff\xff\xff\xff\xfe\x85\x00\x00\x00\x01\x9a\xff\xff\xfe\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xac\xfe\xff\xff\xff\xff\xfe\x84\x00\x00\x00\x02\x9b\xff\xff\xfe\xff\xff\xff\x98"
+    "\xc1\xff\xff\xff\xff\xff\xfe\x73\x00\x00\x00\x00\xac\xfd\xfe\xff\xff\xff\xfe\x84\x00\x00\x00\x03\x9c\xff\xff\xfe\xff\xff\xff\x98";
+
+static void test_bold(void)
+{
+    static const struct act real[] = { {ACT_DIST, 22, 27, 0, "6", bold_6}, {ACT_DIST, 23, 27, 0, "0", bold_0}, {ACT_DIST, 32, 21, 0, "m", bold_m} };
+    static const char* const num[] = {"60", "10", "250", "380", "490", "730", "1,2", "3,5", "4,6", "7,8", "9,1", "14"};
+    static const char* const road[] = {"Station Str.", "Church Avenue", "Old Market Square", "Exit Q 27"};
+    struct ac_result r;
+    char what[300];
+    for (int b = 0; b < 2; ++b) {   /* the letters of that phone's own card, "60 m" */
+        blank(0);
+        draw(find(ACT_ICON, "T8"), 36, 54, 255);
+        draw(&real[0], 106, 66, 255);
+        draw(&real[1], 131, 66, 255);
+        draw(&real[2], 164, 72, 255);
+        g_bold = b;
+        text(ACT_STREET, "Station Str.", 27, 149, 193);
+        g_bold = 0;
+        const int read = ac_read(g_y, AC_W, &r);
+        snprintf(what, sizeof(what), "Bold Text, street bold %d: read %d type %d '%s' %ld m '%s' left out %d", b, read, r.type, r.dist_text,
+                 r.dist_m, r.road, r.left_out);
+        check(what, read && r.type == 8 && r.dist_m == 60 && r.unit == 1 && !strcmp(r.road, "Station Str.") && !r.left_out);
+    }
+    for (unsigned i = 0; i < sizeof(num) / sizeof(num[0]); ++i)
+        for (int b = 0; b < 2; ++b)
+            for (int km = 0; km < 2; ++km) {
+                const char* st = road[i % 4];
+                blank(0);
+                draw(find(ACT_ICON, "T7"), 36, 54, 255);
+                g_bold = 1;
+                int x = text(ACT_DIST, num[i], 106, 92, 255) + 8;
+                text(ACT_DIST, km ? "km" : "m", x, 92, 255);
+                g_bold = b;
+                text(ACT_STREET, st, 27, 149, 193);
+                g_bold = 0;
+                const int read = ac_read(g_y, AC_W, &r);
+                snprintf(what, sizeof(what), "bolder \"%s %s\", street bold %d: read %d type %d '%s' %s '%s'", num[i], km ? "km" : "m", b, read,
+                         r.type, r.dist_text, ac_unit_name(r.unit), r.road);
+                check(what, read && r.type == 7 && !strcmp(r.dist_text, num[i]) && r.unit == (km ? 3 : 1) && !strcmp(r.road, st));
+            }
 }
 
 static void test_drawn(void)
@@ -203,9 +406,9 @@ static void test_drawn(void)
     }
 
     /* icons recorded only one way round (the F10, 2026-12-22: a slight turn left without a symbol); a roundabout's mirror
-     * image, traffic going round the other way, is no way to show */
+     * image is left-hand traffic's (discussion 327) */
     static const struct { const char* label; int kind, type; } turned[] = {
-        {"T6", ACT_ICON, 5}, {"U11", ACT_ICON, 12}, {"T8", ACT_ICON, 7}, {"T0", ACT_ICON, 0}, {"R90", ACT_ICON, AC_UNKNOWN}, {"T6", ACT_NEXT, 5}};
+        {"T6", ACT_ICON, 5}, {"U11", ACT_ICON, 12}, {"T8", ACT_ICON, 7}, {"T0", ACT_ICON, 0}, {"R90", ACT_ICON, 32}, {"T6", ACT_NEXT, 5}};
     for (unsigned i = 0; i < sizeof(turned) / sizeof(turned[0]); ++i) {
         const int next = turned[i].kind == ACT_NEXT;
         blank(next);
@@ -216,8 +419,37 @@ static void test_drawn(void)
             draw(mirrored(find(ACT_NEXT, turned[i].label)), 1221, 147, 255);
         const int one = ac_read(g_y, AC_W, &r);
         snprintf(what, sizeof(what), "%s mirrored%s: type %d next %d", turned[i].label, next ? " on the bar" : "", r.type, r.type2);
-        check(what, one == 1 && !r.has_angle && (next ? r.type2 : r.type) == turned[i].type);
+        check(what, one == 1 && r.has_angle == (r.type == 32) && (next ? r.type2 : r.type) == turned[i].type);
     }
+
+    /* roundabouts both ways round on the cards seen (discussion 327): recorded dark grey, black (there the part not driven
+     * is ink, 60 of 255, and touches the arrow) and light grey (dark ink) */
+    static const struct { int bg, ink, rest; } cards[] = {{37, 255, 69}, {0, 255, 60}, {241, 0, 250}};
+    static const int ways[] = {90, 180, 270};
+    for (unsigned k = 0; k < sizeof(cards) / sizeof(cards[0]); ++k)
+        for (int i = 0; i < 6; ++i) {
+            char label[8];
+            snprintf(label, sizeof(label), "R%d", ways[i / 2]);
+            const struct act* t = i % 2 ? mirrored(find(ACT_ICON, label)) : find(ACT_ICON, label);
+            blank(0);
+            /* the ring as on those cards: 30 across, reaching over the arrow's box; its middle, in half pixels */
+            static const int mid[3][2] = {{63, 19}, {29, 44}, {29, 29}};   /* clockwise, from the arrow's top left */
+            const int x = 36, y = 40, cx = 2 * x + (i % 2 ? mid[i / 2][0] : 2 * (t->w - 1) - mid[i / 2][0]), cy = 2 * y + mid[i / 2][1];
+            draw(t, x, y, 255);
+            text(ACT_DIST, "130", 106, 76, 255);
+            text(ACT_DIST, "m", 178, 76, 255);
+            for (int yy = 0; yy < AC_H; ++yy)
+                for (int xx = 0; xx < AC_W; ++xx) {
+                    uint8_t* p = &g_y[yy * AC_W + xx];
+                    const int a = (*p - 37) * 255 / 218, dx = 2 * xx - cx, dy = 2 * yy - cy, d = dx * dx + dy * dy;
+                    const int under = d <= 30 * 30 && d >= 19 * 19 ? cards[k].rest : cards[k].bg;
+                    *p = (uint8_t)(under + (cards[k].ink - under) * (a < 0 ? 0 : a) / 255);
+                }
+            const int one = ac_read(g_y, AC_W, &r);
+            snprintf(what, sizeof(what), "roundabout %s %s on %d: type %d angle %d", label, i % 2 ? "clockwise" : "as recorded",
+                     cards[k].bg, r.type, r.angle);
+            check(what, one == 1 && r.type == (i % 2 ? 32 : 34) && r.has_angle && r.angle == ways[i / 2]);
+        }
 
     blank(0);   /* a roundabout without a number, its street missing */
     draw(find(ACT_ICON, "R180"), 41, 38, 255);
@@ -459,11 +691,63 @@ static void test_publish(void)
     alt_pub_reading(&p, &a, 600);
     check("publish: then a card", alt_pub_tick(&p, 900, 0));
     check("publish: the end clears ours", alt_pub_end(&p));
+
+    /* the iPhone's own guidance stops for a moment at a new route: its app's card is not Waze's (discussion 445) */
+    memset(&p, 0, sizeof(p));
+    struct ac_result foreign = card(AC_UNKNOWN, "300", ""), words = none;
+    words.status = AC_OTHER;
+    alt_pub_reading(&p, &foreign, 0);
+    check("new route: nothing while it guides", !alt_pub_tick(&p, 5000, 1));
+    check("new route: a card with an icon not known is not taken", !alt_pub_tick(&p, 5100, 0) && !alt_pub_tick(&p, 6900, 0) &&
+          !alt_pub_tick(&p, 60000, 0) && !p.ours);
+    check("new route: it guides again", !alt_pub_tick(&p, 60100, 1));
+    alt_pub_reading(&p, &a, 61000);
+    check("then Waze: its card once it stood", !alt_pub_tick(&p, 61200, 0) && alt_pub_tick(&p, 61300, 0) && alt_same(&p.shown, &a));
+    alt_pub_reading(&p, &foreign, 62000);
+    check("then Waze: an icon not known is shown as before", alt_pub_tick(&p, 63500, 0) && alt_same(&p.shown, &foreign));
+    alt_pub_reading(&p, &a, 64000);
+    alt_pub_tick(&p, 64300, 0);
+    check("Waze's card, then the iPhone's own guidance", p.ours && !alt_pub_tick(&p, 65000, 1) && !p.ours);
+    alt_pub_reading(&p, &words, 65100);
+    check("new route: words without a card do not bring Waze's old card back", !alt_pub_tick(&p, 66000, 0) &&
+          !alt_pub_tick(&p, 80000, 0) && !p.ours);
+    alt_pub_tick(&p, 80100, 1);
+    alt_pub_reading(&p, &a, 81000);
+    check("Waze again, the same card as before", alt_pub_tick(&p, 81300, 0) && alt_same(&p.shown, &a) && p.ours);
+
+    /* a roundabout with its exit's number says not which way round: as the last one shown that did (discussion 327) */
+    memset(&p, 0, sizeof(p));
+    struct ac_result num = card(34, "300", "Ring Rd"), left = card(32, "200", "First St"), right = card(34, "100", "Second St");
+    num.exit_no = 1;
+    left.has_angle = right.has_angle = 1;
+    left.angle = right.angle = 90;
+    alt_pub_reading(&p, &num, 0);
+    check("numbered ring: none seen before, as recorded", alt_pub_tick(&p, 300, 0) && p.shown.type == 34);
+    alt_pub_reading(&p, &left, 1000);
+    alt_pub_reading(&p, &num, 1033);
+    check("numbered ring: a clockwise one that did not stand tells nothing", alt_pub_tick(&p, 1333, 0) == 0 && p.shown.type == 34);
+    alt_pub_reading(&p, &left, 2000);
+    check("numbered ring: a clockwise one", alt_pub_tick(&p, 2300, 0) && alt_same(&p.shown, &left));
+    num.type2 = 34;
+    alt_pub_reading(&p, &num, 3000);
+    check("numbered ring: clockwise after it, the number kept, no angle, the next one too", alt_pub_tick(&p, 3300, 0) &&
+          p.shown.type == 32 && p.shown.exit_no == 1 && !p.shown.has_angle && p.shown.type2 == 32);
+    alt_pub_reading(&p, &num, 3400);
+    check("numbered ring: the same picture again is no new card", !alt_pub_tick(&p, 3800, 0));
+    alt_pub_end(&p);
+    alt_pub_reading(&p, &num, 5000);
+    check("numbered ring: still clockwise when the phone connects again", alt_pub_tick(&p, 5300, 0) && p.shown.type == 32);
+    alt_pub_reading(&p, &right, 6000);
+    check("numbered ring: one the other way round", alt_pub_tick(&p, 6300, 0) && alt_same(&p.shown, &right));
+    alt_pub_reading(&p, &num, 7000);
+    check("numbered ring: and as recorded after it", alt_pub_tick(&p, 7300, 0) && p.shown.type == 34 && p.shown.type2 == 34);
 }
 
 int main(int argc, char** argv)
 {
     test_drawn();
+    test_units();
+    test_bold();
     test_publish();
     if (argc >= 3)
         test_recording(argv[1], argv[2]);

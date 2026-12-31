@@ -34,6 +34,7 @@ other (`WUSB_IDS` in `nbt_wifi.c`):
 | 2357:012d | TP-Link Archer T3U AC1300 | RTL8812BU | Linux's rtw88 (GPL-2.0 OR BSD-3-Clause), 40 MHz, two streams | CarPlay, F10 (2026-12-18, 2026-12-22) |
 | 2357:012e | TP-Link Archer T3U Nano | RTL8812BU | the same | CarPlay, X5 F15 |
 | 2c4e:010a | Mercusys MA30N AC1300 Nano | RTL8812BU | the same | Android Auto, F11 |
+| 0bda:b812 | No-name sticks (Realtek's own ID) | RTL8812BU | the same | CarPlay, a 528 (discussion 260) |
 
 rtw88 is compiled unchanged; the build downloads its files from the kernel, as rtwn's headers from FreeBSD, at a pinned
 commit (`scripts/wifi_deps.py`). `src/wifi/rtw88/` gives it what it takes from the kernel and mac80211 (`kcompat.h`) and
@@ -64,8 +65,11 @@ head unit coded `BTAS_IAP` = `aktiv`. A car that is coded so keeps working: the 
 
 ## How a session goes
 
-1. native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
-   `nbt_iapgate`, `nbt_btlink`, then `nbt_wifi`, then `nbt_carplay --wireless-local`.
+1. While a phone is ticked for wireless, native_service runs `nbt_btlink` from the car's start on. It is passive at first:
+   only the Android Auto service (`AAW`) is registered, and no phone is asked or answered.
+   native_service sees the stick (the `usb` tool's list, every second) and no phone and no board: it starts
+   `nbt_iapgate`, makes `nbt_btlink` active (the iPhone's service too), then starts `nbt_wifi` and
+   `nbt_carplay --wireless-local`.
 2. nbt_wifi: firmware checked (size, SHA-256) and loaded, radio on channel 36, beacons; WL_LINK_UP to nbt_carplay
    (SSID, passphrase, channel, BSSID, our address).
 3. nbt_carplay: its network interface up (MAC = the BSSID), mDNS announces `"BMW 56985"._airplay._tcp` (the car's name, as its Wi-Fi and Bluetooth) (the TXT keys the
@@ -191,7 +195,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| a stick (one of the five above), nothing above | local wireless |
+| a stick (one of the six above), nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
@@ -201,6 +205,12 @@ every 2 s: a phone or the board plugged in, or the stick gone, ends the session 
 taken for an Android phone (no accessory-mode switch is tried on it). nbt_wifi removes a stale socket file at its start,
 native_service after stopping it, boot.sh at every service start, together with any nbt_wifi / nbt_iapgate left by a
 killed service.
+
+The car switched off (CDS `driving.keyPosition`, running 0 and accessory 0, for 4 s; `car_off`) ends a local wireless
+session and the access point too; either of them back at 1 starts both again. The key has to have been on since the head
+unit's start: a phone may connect after unlocking, before START. nbt_btlink runs on, passive. The session after it counts as
+the first of a start for "Bring session to front". Not known: whether the volume knob, pressed with the car off, makes
+accessory 1.
 
 ## Settings
 
@@ -258,7 +268,11 @@ type (1 byte), length (2 bytes, big endian), payload (`src/wifi/wifi_link.h`). B
 ("nbt-wifi-link 1"). nbt_wifi -> nbt_carplay: `WL_LINK_UP` (channel, BSSID, security, SSID, passphrase, address,
 netmask), `WL_LINK_DOWN` (reason), `WL_FRAME_TO_STACK` (an Ethernet frame from the iPhone, decrypted),
 `WL_STA_JOINED` (MAC, after WPA2), `WL_STA_LEFT` (MAC, reason), `WL_LEASE` (MAC, IPv4). nbt_carplay -> nbt_wifi:
-`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on).
+`WL_FRAME_TO_AIR` (an Ethernet frame for the iPhone), `WL_BEACONS` (seconds without beacons; 0 = on), `WL_SESSION`
+(also from Android Auto; 1 = the phone's session runs, until the socket closes; 0 = the phone is not ticked).
+
+The access point has one station. While its session runs no other one gets on, and for 15 s after it connected or its
+session ended (`ap_keep`); then one that asks takes its place. Without a tick its place is free at once.
 
 ## The radio
 
@@ -272,11 +286,41 @@ back in order by `wifi_ap.c`; no A-MSDU inside them: `data_in` takes frames of 2
 out and `ba` with those put in order / given up waiting for / that came twice. The rest of this section is the T2U's.
 Frames to the iPhone go at MCS 7 (OFDM 54 to a station without HT); management and EAPOL frames at 6 Mbit/s; the chip
 falls back to lower rates after failed tries. Aggregation is declined (ADDBA answered with status 37), so the iPhone
-sends single frames; A-MSDU is taken. Encryption is done by nbt_wifi (CCMP in software, Mbed TLS), not by the chip.
+sends single frames; A-MSDU is taken. The chip encrypts and decrypts the phone's own frames (next section); group frames and
+the handshake are nbt_wifi's (CCMP in software, Mbed TLS).
 The firmware's IQ calibration runs once after the start. Power save: frames for a dozing iPhone are kept (up to 64),
 the beacon's TIM tells it, a PS-Poll or its waking up releases them. Whether it dozes says the power management bit of its
 frames to us, also of those that came at the second try only (the stick has acknowledged them, so the iPhone takes it that
 we know), and not of its probe requests.
+
+### Encryption in the T2U's chip
+
+An RTL8821AU stick does the CCMP of the phone's own frames, and the head unit's processor is spared that work. Driven in
+an F10 with a T2U Nano: no frame decrypted wrong. The ways back below ran only on a PC so far, against a pretend stick.
+
+- The phone's key goes into the chip's key memory after the WPA2 handshake, and out of it when the phone leaves, before the
+  next handshake and when nbt_wifi stops. Packet numbers are checked by nbt_wifi as before.
+- Nothing goes out unencrypted: nbt_wifi leaves a frame to the chip only while the last frame from the phone was decrypted by
+  it, so that the key is known to be there and right. Any other frame it encrypts itself, also those kept for a dozing phone.
+  The key stays in the chip until the frames given to it are sent (10 s at most).
+- A frame the chip did not decrypt is decrypted by nbt_wifi.
+- The way back is automatic: no frame decrypted by the chip in the first 8 s after the handshake, or more than 50 in a row
+  that it did not decrypt, and nbt_wifi does it in software from then on, for this connection and all later ones until it
+  starts again. The phone stays connected. A phone that sends nothing at all in those 8 s has the same effect.
+- What nbt_wifi cannot see: frames the chip encrypts wrongly. The phone would throw them away.
+- Off: the empty file `wifi-no-hwcrypto` (above). All of it is as before then, from the next start of nbt_wifi; made while a
+  phone is connected, from the next connection.
+
+Log:
+- `wifi: the stick encrypts and decrypts the phone's frames` once as the access point starts,
+- `handshake done (ccmp=hw, ampdu-rx=off)` for a connection with its key in the chip, `ccmp=sw` for one without,
+- every 30 s, after the station's frames: `by the stick 105 in / 102 out, in software 0 / 3, not decrypted by it 0`. The first
+  few frames out are always in software,
+- `wifi: encryption in the stick does not work: ...; in software from now on, until nbt_wifi starts again` with the reason and
+  the numbers: the way back; the 30 s line then ends with `(given up)`,
+- `wifi: encryption in the stick: the key could not be written (N): this connection in software`: a register write failed.
+
+### Buffers and threads
 
 Nothing on the way waits for anything slower (every stick). A stick keeps what it receives only for a moment; what does not
 fit is lost although the iPhone sent it well.
@@ -306,8 +350,8 @@ In `/fs/ram3/nbt-aa-native/`. With persistent logging on (System > Developer Opt
   lines are rtw88's own messages.
 - `iapgate.log` (nbt_iapgate): `in front of /dev/IAP1: passing it to nbt_carplay only`, then one line per open
   (`passed on` / `refused`, the process and pid).
-- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: ours` (both services with the car's
-  Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
+- `btlink.log` (nbt_btlink): `AA_BT_REGISTERED service=AAW: yes; the iPhone's iAP: not yet (passive)`, then
+  `IAP_BT_REGISTERED active: ours` once wireless starts (the two services with the car's Bluetooth), `IAP_BT_DEVICES` (how many phones are connected and ticked), `IAP_BT_CONNECTED` / `IAP_BT_NOT_CONNECTED`
   (with the stack's error), `AA_BT_SERVICE_REQUEST` / `AA_BT_CONNECTED` (an Android phone). No names, no addresses.
 - `carplay-N.log` (nbt_carplay): `wifi-link:` (the socket, the access point, the iPhone on our Wi-Fi, its DHCP
   address), `mdns:` / `invite:`, `bt:` (`/dev/IAP1`), `iap2-bt:`, `airplay:` as in board mode.
@@ -333,7 +377,7 @@ Commands (`%CAR%` from [WORKFLOW.md](WORKFLOW.md#ssh-shortcut); the head unit ha
 
 On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
 
-- `src/wifi/test_wifi_host.c` (103 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
+- `src/wifi/test_wifi_host.c` (107 checks): WPA2 / CCMP against the IEEE 802.11i passphrase and PRF vectors, RFC 3394
   key wrap and the IEEE 802.11 CCMP vector; the link records in random pieces; `wifi.conf` parsing and validation;
   DHCP (offer, ack with its options and checksums, a second station, NAK); the access point with a scripted iPhone:
   beacon contents, probe answers, authentication, association, the whole 4-way handshake against a supplicant written
@@ -342,6 +386,11 @@ On a PC (WSL / Linux, gcc; the build lines are in the files' headers):
   RSN refused.
 - `src/wifi/test_wifi_usb_host.c` (12 checks): `wifi_usb.c` against a pretend USB stack: 20000 transfers, each once and in
   order, the next read always with the stack before one is looked at; errors, refusals, the end with a read under way.
+- `src/wifi/test_wifi_hwcrypto_host.c` (82 checks): the RTL8821AU's CCMP with the whole nbt_wifi and its driver on a pretend
+  stick (registers, key memory, transmit queue, descriptors) and a phone that checks each frame: the key's words and their
+  order, the descriptors' bits, the key taken out only after the last frame for it, the way back, failing and slow register
+  writes, 40 sessions in any order with nothing in the clear. Built a second time with the sources from before, it shows that
+  with `wifi-no-hwcrypto` every control transfer, frame and log line is the same.
 - `src/android_auto/test_usb_sticks_host.c`: native_service knows every stick of `WUSB_IDS` (the access point never
   starts for one it does not know).
 - `src/wifi/rtw88/test_kcompat_host.c`: `kcompat.h` against the kernel's definitions where rtw88 depends on their

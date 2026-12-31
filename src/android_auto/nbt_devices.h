@@ -31,6 +31,10 @@
 /* there while a ticked phone that asked for Android Auto over Bluetooth (nbt_btlink, made anew each time it asks) is on
  * its way to our Wi-Fi: native_service runs Android Auto instead of CarPlay; oneplus_native removes it when it came */
 #define NBT_AA_PHONE "/fs/ram3/nbt-aa-wireless-phone"
+/* there while nbt_btlink is allowed to accept AAW requests and poll/open iAP1 (native_service); absent = passive SDP mode
+ * where AAW is registered for Samsung/One UI pairing and reconnect discovery without opening iAP1. Passive only from its
+ * start on: native_service ends it when wireless stops, and starts it again */
+#define NBT_BTLINK_ACTIVE "/fs/ram3/nbt-btlink-active"
 #define NBT_USB_ID_MAX 64
 #define NBT_NAME_MAX 64
 
@@ -138,6 +142,20 @@ static inline int nbt_usb_write(const char* dir, const char* id, const char* nam
         return -1;
     }
     return 1;
+}
+
+/* Until 2026-12-30 no serial number was found, and all phones of one vendor and product shared an entry: it goes to the
+ * first one plugged in since, with its name and tick */
+static inline void nbt_usb_adopt(const char* dir, unsigned vid, unsigned pid, const char* id)
+{
+    char shared[NBT_USB_ID_MAX + 1], from[256], to[256];
+    nbt_usb_id("", vid, pid, shared);
+    snprintf(to, sizeof(to), "%s/%s", dir, id);
+    snprintf(from, sizeof(from), "%s/%s", dir, shared);
+    rename(from, to);
+    snprintf(from, sizeof(from), "%s/%s.on", dir, shared);
+    snprintf(to, sizeof(to), "%s/%s.on", dir, id);
+    rename(from, to);
 }
 
 /* a Bluetooth address as text ("AA:BB:CC:DD:EE:FF", "aa-bb-...", "aabbccddeeff") as 12 lowercase hex digits:

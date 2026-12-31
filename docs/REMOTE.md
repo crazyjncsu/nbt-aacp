@@ -180,7 +180,7 @@ that went to the cluster (`src/android_auto/knob/cluster_scene.hpp`: polygons, c
 swapped), or `nbt_knob`'s list (its symbol, signal bars, the row in focus between the orange lines, the arrows, a selection
 list's scroll bar). Both write their state to RAM when it changes (`/fs/ram3/nbt-cluster-scene`, `nbt-cluster-list`, a
 few KB); `nbt_remote` reads them every 100 ms only while a page shows the picture and sends a change (`cluster_scene`,
-`cluster_list`). Placed as on a plain 6WA with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
+`cluster_list`). Placed as on a 6WA-extended with BMW's shapes, measured off the owner's photos (2026-12-19); the car's
 own gauges and traffic signs are not known (their column is outlined). Not pixel for pixel: the cluster's fonts and
 list layout are approximations.
 
@@ -232,19 +232,19 @@ Emulated on a PC only so far (2026-12-16).
 
 ## Updates
 
-Installs another version of NBT Android Auto / CarPlay out of the Windows installer (the `.exe`; any with slots, from 2026-12-07 on). The
-page reads the list at the end of the installer (PyInstaller's) and sends the car only the package's own files, 3.5 of 19 MB; they are in
-there one by one, packed with zlib, with the manifest. The car does what the installer does over SSH (`src/remote/update.hpp`), and shows
+Installs another version of NBT Android Auto / CarPlay out of the installer's zip (`-windows.zip` or `-python.zip`; any with slots, from
+2026-12-07 on). The page reads the zip's list and sends the car only the package's own files, each packed with zlib, and what the
+manifest says of them. The page of a version up to 2026.12.29.199 reads only the `.exe` there was until then: from there, update once
+with the USB stick or the cable. The car does what the installer does over SSH (`src/remote/update.hpp`), and shows
 the same lines: everything is checked first (SHA-256 of each file, only names in our own two folders), then it goes into the slot that
 is not running, or the one chosen, marked as not complete until it is, and the next start of the head unit takes it; should that one not
-come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install. A PyInstaller with another
-kind of list: the page says that it cannot read the file.
+come up, the loader starts the other slot. Settings stay. Nothing is signed: who can log in can install.
 
 **Reboot** runs `nbt_reset` of the version in use, as Settings > System > Reboot does, and says what the head unit answered.
 
 ## Cluster
 
-nbt_cluster's demo and a 6WA's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
+nbt_cluster's demo and a 6WA-extended's layout, tried parked (`static/cluster_9E3B6A51C2D8.js`, `cluster_*` messages in
 `nbt_remote.cpp`): the phone's guidance, Demo (our scenes), Manual (exactly the turn, exit number and angle, distance,
 street, lanes, speed limit and alert set on the page, sent as they change) or Colours (the palette numbers 0x00..0x1F as
 squares in the picture's area, 8 a row from the top left, as `nbt_cluster --palette`), in `/fs/ram3/nbt-cluster-demo`,

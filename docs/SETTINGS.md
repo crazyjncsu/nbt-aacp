@@ -35,7 +35,6 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Always resume playback when displaying the image | If the phone was playing when you went to iDrive, coming back switches the sound back to the phone and carries on. | Off |
 | Restore audio source when session ends | When the phone disconnects, the car goes back to the source you had before. | On |
 | Mute audio when announcing navigation | Off: the music gets quieter during a navigation prompt. On: it is muted. | Off |
-| Show volume changes | How the volume shows on the picture: Regular (the car's own bar), Compact (a small bar at the top) or Disabled. | Regular |
 | Playback method \* | Which of the car's sources plays the phone's sound: Automatic (F3, Online Entertainment) or Legacy (F6). | Automatic |
 
 ## Interaction
@@ -45,7 +44,7 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Hold BACK button to open CarPlay / Android Auto | Off: <kbd>BACK</kbd> works only as in normal iDrive. | On |
 | Hold steering wheel voice button for Siri / Gemini | Off: it stays BMW voice control. | On |
 | Use controller touchpad in CarPlay / Android Auto | Swipe up or down to turn, left or right to tilt, double tap to push. | Off |
-| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd>, <kbd>NAV</kbd> and a long press of the controller open the phone's music, phone, navigation app or home screen. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
+| Forward controller buttons when a session is running | <kbd>MEDIA</kbd>, <kbd>TEL</kbd> and <kbd>NAV</kbd> open the phone's music, phone or navigation app, <kbd>MENU</kbd> and a long press of the controller its home screen. With <kbd>MENU</kbd> ticked, hold <kbd>BACK</kbd> for iDrive. <kbd>TEL</kbd> only when no phone is connected to iDrive over Bluetooth. | None |
 | BMW app should | What the car icon in CarPlay / Android Auto does: Send BACK, Send MENU, Shortcut 8 or Do nothing. | Send BACK |
 
 ## Navigation
@@ -55,6 +54,7 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Show directions in cluster / HUD | Turn arrow, distance and street in the instrument cluster and the head-up display ([docs/CLUSTER-GUIDANCE.md](CLUSTER-GUIDANCE.md)). | On |
 | Show speed limit | Waze only: the speed limit sign on Waze's map next to the arrow, while the map is on screen. It's the map's limit, not the car's own sign. | Off |
 | Mute audio when announcing navigation | The same option as in Sound. | Off |
+| Music in navigation | How loud the music stays during a navigation prompt or system sound, 0 to 100 % in 5 % steps. Greyed out while the music is muted instead. | 25 % |
 | Offer CarPlay / Android Auto data from vehicle's GPS \* | The phone's maps take the car's position instead of the phone's GPS. CarPlay also gets the car's speed and, where the car gives wheel and yaw data, a position in tunnels ([details](CARPLAY.md#the-cars-gps)). | Off |
 | Dead reckoning | What was learned of your car's wheels and turns for tunnels. **Reset dead reckoning learning** starts again. Greyed out without the option above. | |
 
@@ -70,7 +70,6 @@ Options marked **\*** take effect after a restart (**System** > **Reboot**). You
 | Developer Options > Limit display rate to 30 FPS \* | Asks the phone for 30 frames per second instead of up to 60. | Off |
 | Developer Options > Android Auto DPI | Size of Android Auto's text and icons, 100 to 200. Changing it reconnects the phone. | 150 |
 | Developer Options > Rounded corners in CarPlay | Rounded screen corners instead of square ones. | Off |
-| Developer Options > Bypass AU/HK app speed-lock \* | Australian and Hong Kong cars: the picture also shows outside Park. | Off |
 | Developer Options > Phone button shows Favourites first | The steering wheel's <kbd>PHONE</kbd> button shows the iPhone's favourites first. Greyed out with Keep phone connected: Always. | Off |
 | Reset | Puts every option back to its default (asks first). Phones have to be ticked again. | |
 | Reboot | Restarts the NBT (asks first). | |
