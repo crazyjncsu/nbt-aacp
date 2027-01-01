@@ -57,6 +57,8 @@ const struct wusb_id WUSB_IDS[] = {
     {0x2357, 0x0120, "RTL8821AU", 0},   /* TP-Link Archer T2U Plus (FreeBSD rtwn: RTL8821AU) */
     {0x2357, 0x012d, "RTL8812BU", 1},   /* TP-Link Archer T3U (Linux rtw88: rtw8822bu) */
     {0x2357, 0x012e, "RTL8812BU", 1},   /* TP-Link Archer T3U Nano */
+    {0x2357, 0x0138, "RTL8812BU", 1},   /* TP-Link Archer T3U Plus v1 (Linux rtw88: rtw8822bu); not tried in a car */
+    {0x2357, 0x0115, "RTL8812BU", 1},   /* TP-Link Archer T4U v3 (the same; T4U Plus v1 by reports); not tried in a car */
     {0x2c4e, 0x010a, "RTL8812BU", 1},   /* Mercusys MA30N AC1300 Nano (Linux rtw88: rtw8822bu) */
     {0x0bda, 0xb812, "RTL8812BU", 1},   /* Realtek's own ID: no-name sticks */
     {0, 0, 0, 0}};
