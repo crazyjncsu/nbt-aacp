@@ -228,6 +228,8 @@ seen in a car, "host" that it was only tested on a PC or in the emulator.
 - **6WA clusters that stayed empty or showed half an arrow (some X3 F25 and F10).** They refuse our drawing commands the way every other
   cluster takes them, so they get them as BMW's navigation sends them, with the texts, the distance bar and the exit numbers in the
   form they want (logisk, #336, #383, #428): car (bforecast's X3 F25, 11 minutes). Other clusters get what they got before.
+- **Two more Wi-Fi sticks with an RTL8812BU: TP-Link Archer T3U Plus v1 (`2357:0138`) and T4U v3 (`2357:0115`).** The same chip
+  as the Archer T3U by Linux's own list, only the IDs were missing: host. Nobody has tried one in a car yet.
 - **No-name Wi-Fi sticks with an RTL8812BU (`0bda:b812`).** The same chip as the Archer T3U, only the ID was missing (panovdmitry,
   logisk and a6856759, discussion 260): car (CarPlay, a 528, on build 174 with the ID added).
 - **An Android phone that was on the cable before the car started connects by itself.** The car's own programs held it, and it

@@ -33,12 +33,15 @@ The plug-in brings its own driver for them and knows them by their USB ID, not b
 - **Which one?** Buying new, take one of the first three: more speed in reserve. The picture and sound need about 5 Mbit/s, so
   the T2U Nano is enough too, and most people here use it. A Nano hardly sticks out of the port.
 - All seven are for CarPlay and Android Auto alike, on 5 GHz.
+- **Recognised too, but not tried in a car yet:** TP-Link Archer T3U Plus v1 (`2357:0138`) and T4U v3 (`2357:0115`), which
+  Linux drives with the same code as the T3U. You have one? Tell us in
+  [Discussions](https://github.com/valinet/nbt-aacp/discussions) whether it works. Other versions may have another chip.
 
 ### ❌ These don't
 
 | Adapter | USB ID | Why |
 |---|---|---|
-| TP-Link Archer **T2U**, **T3U Plus** and others with a similar name | others | Not recognised, even when the chip is the same |
+| TP-Link Archer **T2U** and others with a similar name | others | Not recognised, even when the chip is the same |
 | TP-Link **TX10UB Nano** | | RTL8851BU: no driver |
 | TP-Link **Archer T600UB Nano** | | RTL8821CU: no driver |
 | TP-Link **TL-WN823N** v2 / v3 | `2357:0109` | RTL8192EU, 2.4 GHz: being tried in [#237](https://github.com/valinet/nbt-aacp/pull/237), in no release |

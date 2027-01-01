@@ -23,7 +23,7 @@ iPhone --Wi-Fi 5 GHz (WPA2)--> stick --USB--> nbt_wifi --socket (Ethernet frames
 
 ## What it needs
 
-**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these six USB IDs and no
+**The Wi-Fi stick.** QNX 6.5 has no driver for any, so `nbt_wifi` brings its own. It takes these nine USB IDs and no
 other (`WUSB_IDS` in `nbt_wifi.c`):
 
 | USB ID | Stick | Chip | Driver | In a car |
@@ -33,6 +33,8 @@ other (`WUSB_IDS` in `nbt_wifi.c`):
 | 2357:0120 | TP-Link Archer T2U Plus | RTL8821AU | the same (FreeBSD and Linux list it beside the T2U Nano) | CarPlay, F32 (channel 36) |
 | 2357:012d | TP-Link Archer T3U AC1300 | RTL8812BU | Linux's rtw88 (GPL-2.0 OR BSD-3-Clause), 40 MHz, two streams | CarPlay, F10 (2026-12-18, 2026-12-22) |
 | 2357:012e | TP-Link Archer T3U Nano | RTL8812BU | the same | CarPlay, X5 F15 |
+| 2357:0138 | TP-Link Archer T3U Plus v1 | RTL8812BU | the same (in Linux's rtw8822bu list) | not tried |
+| 2357:0115 | TP-Link Archer T4U v3 | RTL8812BU | the same (in Linux's rtw8822bu list) | not tried |
 | 2c4e:010a | Mercusys MA30N AC1300 Nano | RTL8812BU | the same | Android Auto, F11 |
 | 0bda:b812 | No-name sticks (Realtek's own ID) | RTL8812BU | the same | CarPlay, a 528 (discussion 260) |
 
@@ -195,7 +197,7 @@ native_service decides every second from what is plugged in, without a reboot:
 | --- | --- |
 | an iPhone (CarPlay mode) or an Android phone | wired, as before; the local wireless programs are stopped |
 | the bridge board 1d6b:0104 | board wireless, as before; the local wireless programs are stopped |
-| a stick (one of the six above), nothing above | local wireless |
+| a stick (one of the nine above), nothing above | local wireless |
 | none of these (10 s after one was unplugged), and the head unit has its own Wi-Fi module | local wireless over that module |
 | none | waiting |
 
